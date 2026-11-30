@@ -3,5 +3,6 @@ node_modules/
 .next-demo/
 .env*
 !.env.example
+/env.local
 client_secret_*.json
 focura-*.json

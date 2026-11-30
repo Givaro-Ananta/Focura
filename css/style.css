@@ -330,13 +330,15 @@ input[type="checkbox"] {
    HALAMAN AUTENTIKASI LANDSCAPE (SPLIT-SCREEN HORIZONTAL)
    ========================================================================== */
 .auth-wrapper {
+  --auth-gutter: clamp(20px, 5vw, 72px);
+  display: grid;
+  grid-template-rows: auto 1fr auto;
   min-height: 100dvh;
-  padding: 0 clamp(20px, 5vw, 72px) 40px;
+  padding-bottom: 24px;
 }
 
-.auth-header,
-.auth-landscape-card {
-  width: min(100%, 1264px);
+.auth-wrapper :is(.auth-header, .auth-footer) {
+  width: calc(100% - 2 * var(--auth-gutter));
   margin-inline: auto;
 }
 
@@ -359,18 +361,16 @@ input[type="checkbox"] {
   display: grid;
   grid-template-columns: minmax(300px, 0.9fr) minmax(0, 1.45fr);
   grid-template-areas: 'sign-in cover';
+  padding-inline-end: var(--auth-gutter);
   background: var(--bg-card);
   border: 1px solid var(--border);
-  border-radius: 24px;
   overflow: hidden;
   box-shadow: var(--shadow-md);
 }
 
 .auth-brand-panel {
   grid-area: cover;
-  display: grid;
-  align-content: center;
-  background: var(--bg-soft);
+  position: relative;
 }
 
 .auth-logo-row,
@@ -397,9 +397,12 @@ input[type="checkbox"] {
 }
 
 .auth-photo {
+  position: absolute;
+  inset: 0;
   display: block;
   width: 100%;
-  height: auto;
+  height: 100%;
+  object-fit: contain;
 }
 
 .auth-form-panel {
@@ -408,8 +411,8 @@ input[type="checkbox"] {
   flex-direction: column;
   justify-content: center;
   justify-self: center;
-  width: min(100%, 492px);
-  padding: 40px clamp(24px, 4vw, 56px);
+  width: min(100%, 400px);
+  padding: 32px clamp(24px, 3.5vw, 40px);
 }
 
 #focura:not([data-demo="true"]) .auth-demo-only {
@@ -438,7 +441,7 @@ input[type="checkbox"] {
 }
 
 .auth-form-panel h1 {
-  font-size: clamp(1.75rem, 3vw, 2.5rem);
+  font-size: clamp(1.75rem, 3vw, 2.25rem);
   line-height: 1.18;
   margin-bottom: 20px;
 }
@@ -544,8 +547,7 @@ input[type="checkbox"] {
 }
 
 .auth-footer {
-  width: min(100%, 1264px);
-  margin: 18px auto 0;
+  margin-top: 18px;
   display: flex;
   flex-wrap: wrap;
   align-items: center;
@@ -573,6 +575,7 @@ input[type="checkbox"] {
 
 .privacy-page .auth-header {
   width: min(100%, 860px);
+  margin-inline: auto;
   flex-wrap: wrap;
 }
 
@@ -2554,15 +2557,31 @@ th {
   }
 }
 
-@media (max-width: 780px) {
+@media (max-width: 780px), (orientation: portrait) {
+  .auth-wrapper {
+    padding-inline: var(--auth-gutter);
+  }
+
+  .auth-wrapper :is(.auth-header, .auth-landscape-card, .auth-footer) {
+    width: min(100%, 560px);
+    margin-inline: auto;
+  }
+
   .auth-header {
     padding-block: 16px;
   }
 
   .auth-landscape-card {
     grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 1fr auto;
     grid-template-areas: 'sign-in' 'cover';
+    padding-inline-end: 0;
     border-radius: var(--radius-lg);
+  }
+
+  .auth-photo {
+    position: static;
+    height: auto;
   }
 
   .auth-form-panel {
