@@ -8,7 +8,6 @@ export const WORKSPACES = {
       siswa: "Siswa",
       sekolah: "Sekolah & Kelas",
       akun: "Akun",
-      "orang-tua": "Orang Tua/Wali",
       rpl: "Panduan RPL",
       "pratinjau-siswa": "Ruang Siswa",
     },

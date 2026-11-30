@@ -5,7 +5,7 @@
  */
 
 import { APP_CONFIG } from "./config.js";
-import { api, getActiveSession, loginUser, logoutUser } from "./auth.js";
+import { getActiveSession, loginUser, logoutUser } from "./auth.js";
 import { getStudentData, loadStudentData, loadStudentModules, updateStudentData, useStudentPreview } from "./storage.js";
 import { exportStudentWorkbook, importReportText, importStudentWorkbook } from "./excel-sync.js";
 import { setupFocusTimer } from "./focus-timer.js";
@@ -122,19 +122,6 @@ export async function initializeApp() {
       renderStudentDashboard(user, studentPreview);
       document.getElementById("student-app-view").classList.remove("hidden");
       loading?.remove();
-    } else if (user.role === "guardian") {
-      const children = await api("guardian/children");
-      if (!button.isConnected) return;
-      const container = document.getElementById("guardian-children");
-      container.innerHTML = children.length ? children.map((child) =>
-        `<article class="card guardian-card">
-          <span class="icon-tile" aria-hidden="true"><svg><use href="/assets/svg/interface.svg#user" /></svg></span>
-          <h2>${escapeHtml(child.fullName)}</h2><p><span class="meta-inline"><span>${escapeHtml(child.school)}</span><span>${escapeHtml(child.kelas)}</span></span></p>
-        </article>`
-      ).join("") : emptyState("Belum ada akun anak yang ditautkan. Hubungi Admin Central untuk menautkan akun.", { icon: "guardian" });
-      document.getElementById("btn-guardian-logout").onclick = leave;
-      loading?.remove();
-      document.getElementById("guardian-app-view").classList.remove("hidden");
     } else {
       document.getElementById("btn-admin-logout").onclick = leave;
       authView.classList.add("hidden");

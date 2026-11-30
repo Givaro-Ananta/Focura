@@ -44,8 +44,7 @@ export default function PrivacyPage() {
           <h2>3. Kerahasiaan &amp; Pembatasan Peran</h2>
           <p>
             Refleksi belajar siswa bersifat privat bagi pemilik akun. Guru BK dan Admin Central hanya melihat ringkasan
-            progres sesuai kewenangan dan penugasan sekolah, sedangkan orang tua/wali hanya melihat nama, sekolah, dan
-            kelas anak yang ditautkan. Pengelolaan data berpedoman pada prinsip pelindungan data pribadi (UU No. 27
+            progres sesuai kewenangan dan penugasan sekolah. Pengelolaan data berpedoman pada prinsip pelindungan data pribadi (UU No. 27
             Tahun 2022).
           </p>
         </section>

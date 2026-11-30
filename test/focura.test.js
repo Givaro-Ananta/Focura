@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { createDemoStore, demoProfile } from "../server/demo.js";
 import { createFocura, SESSION_AGE } from "../server/focura.js";
 
 const profile = (account) => ({ email: account.email, email_verified: true, sub: "google-" + account.id });
@@ -12,14 +13,13 @@ function fixture() {
   const admin = account("admin", "admin");
   const teacher = account("bk-a", "bk", "a");
   const secondTeacher = account("bk-b", "bk", "a");
-  const guardian = account("wali", "guardian");
   const student = account("siswa-a", "student", "a", "x");
   const stranger = account("siswa-b", "student", "b", "y");
   const tables = {
-    Akun: [admin, teacher, secondTeacher, guardian, student, stranger],
-    Sekolah: [{ id: "a", name: "SMA 1 Bandar Lampung" }, { id: "b", name: "SMA 1 Talang Padang" }],
+    Akun: [admin, teacher, secondTeacher, student, stranger],
+    Sekolah: [{ id: "a", name: "SMA Negeri 1 Bandar Lampung" }, { id: "b", name: "SMA Negeri 2 Bandar Lampung" }],
     Kelas: [{ id: "x", schoolId: "a", name: "X" }, { id: "y", schoolId: "b", name: "X" }],
-    TautanWali: [], Sesi: [], Belajar: [], Modul: [], Angket: [],
+    Sesi: [], Belajar: [], Modul: [], Angket: [],
   };
   const emails = new Set(tables.Akun.map((entry) => entry.email));
   let now = 1_790_000_000_000;
@@ -45,7 +45,7 @@ function fixture() {
   };
   const service = createFocura(store, { now: () => now, masterEmail: "master@example.test" });
   const actor = async (entry) => service.context(await service.startSession(profile(entry)));
-  return { admin, teacher, secondTeacher, guardian, student, stranger, service, store, tables, emails, actor,
+  return { admin, teacher, secondTeacher, student, stranger, service, store, tables, emails, actor,
     advance(seconds) { now += seconds * 1000; } };
 }
 
@@ -156,10 +156,10 @@ test("A previously rejected Guru BK record is replaced by a verified new registr
 });
 
 test("Admin Central can delete profiles and allowlist entries while protecting administrator access", async () => {
-  const { service, admin, guardian, student, emails, tables, actor } = fixture();
+  const { service, admin, student, emails, tables, actor } = fixture();
   const access = await actor(admin);
-  const guardianAccess = await actor(guardian);
-  assert.throws(() => service.deleteAccount(guardianAccess, student.id), { status: 403 });
+  const studentAccess = await actor(student);
+  assert.throws(() => service.deleteAccount(studentAccess, student.id), { status: 403 });
   await assert.rejects(service.deleteAccount(access, admin.id), { status: 403 });
   emails.add("master@example.test");
   const masterProfile = { email: "master@example.test", email_verified: true, sub: "google-master" };
@@ -172,14 +172,12 @@ test("Admin Central can delete profiles and allowlist entries while protecting a
   await service.deleteAccount(access, undefined, unprofiled);
   assert(!emails.has(unprofiled));
   const session = await service.startSession(profile(student));
-  await service.setGuardianLink(access, { guardianId: guardian.id, studentId: student.id });
   tables.Belajar.push({ id: "riwayat", owner: student.id });
   await service.deleteAccount(access, student.id);
   await service.deleteAccount(access, student.id);
   assert(!emails.has(student.email));
   assert(!tables.Akun.some((account) => account.id === student.id));
   assert(tables.Sesi.find(({ id }) => id === session).revokedAt);
-  assert.equal(tables.TautanWali[0].enabled, false);
   assert(tables.Belajar.some(({ owner }) => owner === student.id));
   await assert.rejects(service.context(session), { status: 401 });
   await assert.rejects(service.startSession(profile(student)), { status: 403 });
@@ -187,25 +185,18 @@ test("Admin Central can delete profiles and allowlist entries while protecting a
     [masterProfile.email, admin.email]);
 });
 
-test("Admin Central can create Guru BK, student, and guardian accounts and their emails remain revocable", async () => {
+test("Admin Central can create Guru BK and student accounts and their emails remain revocable", async () => {
   const { service, admin, student, emails, actor } = fixture();
   const access = await actor(admin);
-  for (const role of ["bk", "student", "guardian"]) {
+  for (const role of ["bk", "student"]) {
     const profile = { email: `${role}-baru@example.test`, email_verified: true, sub: `google-${role}-baru` };
-    const input = { ...profile, fullName: "Akun Baru", role, ...(role !== "guardian" ? { schoolId: "a" } : {}) };
+    const input = { ...profile, fullName: "Akun Baru", role, schoolId: "a" };
     await service.saveAccount(access, input);
     assert(emails.has(profile.email));
     await assert.rejects(service.saveAccount(access, input), { status: 409 });
     const session = await service.startSession(profile);
     const account = (await service.context(session)).actor;
     assert.equal(account.role, role);
-    if (role === "guardian") {
-      const guardianAccess = await service.context(session);
-      assert.equal(account.schoolId, null);
-      assert.deepEqual(await service.children(guardianAccess), []);
-      await service.setGuardianLink(access, { guardianId: account.id, studentId: student.id });
-      assert.deepEqual(await service.children(guardianAccess), [{ fullName: student.fullName, school: "SMA 1 Bandar Lampung", kelas: "X" }]);
-    }
     emails.delete(profile.email);
     await assert.rejects(service.context(session), { status: 401 });
   }
@@ -252,14 +243,12 @@ test("Admin sees both schools and counts users once across sessions", async () =
   assert.equal((await service.dashboard(await actor(admin))).stats[1].activeStudents, 0);
 });
 
-test("BK and guardians receive scoped data, with no private reflections", async () => {
-  const { service, admin, teacher, guardian, student, stranger, actor } = fixture();
+test("BK receives school-scoped data with no private reflections", async () => {
+  const { service, admin, teacher, student, stranger, actor } = fixture();
   const studentAccess = await actor(student);
   const teacherAccess = await actor(teacher);
-  const guardianAccess = await actor(guardian);
   const adminAccess = await actor(admin);
   await service.updateLearning(studentAccess, { action: "saveReflection", learned: "Private note", feeling: "Baik", improvement: "Latihan" });
-  await service.setGuardianLink(adminAccess, { guardianId: guardian.id, studentId: student.id });
   const dashboard = await service.dashboard(teacherAccess);
   assert.deepEqual(dashboard.students.map((entry) => entry.id), [student.id]);
   assert.equal(dashboard.teachers, undefined);
@@ -267,15 +256,38 @@ test("BK and guardians receive scoped data, with no private reflections", async 
   assert.doesNotMatch(JSON.stringify(dashboard), /Private note/);
   await assert.rejects(service.dashboard(teacherAccess, stranger.schoolId), { status: 403 });
   assert.throws(() => service.saveAccount(teacherAccess, {}), { status: 403 });
-  assert.deepEqual(await service.children(guardianAccess), [{ fullName: student.fullName, school: "SMA 1 Bandar Lampung", kelas: "X" }]);
-  await assert.rejects(service.learning(guardianAccess), { status: 403 });
   await assert.rejects(service.learning(teacherAccess), { status: 403 });
   await assert.rejects(service.learning(adminAccess), { status: 403 });
   assert.doesNotMatch(JSON.stringify(await service.dashboard(adminAccess)), /Private note/);
   assert.deepEqual((await service.learning(await actor(stranger))).data.reflections, []);
   assert.equal((await service.learning(studentAccess)).data.reflections[0].learned, "Private note");
-  await service.setGuardianLink(adminAccess, { guardianId: guardian.id, studentId: student.id, enabled: false });
-  assert.deepEqual(await service.children(guardianAccess), []);
+});
+
+test("Removed guardian roles cannot be created, sign in, or reuse existing sessions", async () => {
+  const { service, admin, actor, tables, emails } = fixture();
+  const access = await actor(admin);
+  const oldGuardian = { id: "wali", role: "guardian", fullName: "Wali", email: "wali@example.test", enabled: true };
+  tables.Akun.push(oldGuardian);
+  emails.add(oldGuardian.email);
+  tables.Sesi.push({ id: "legacy-wali", accountId: oldGuardian.id, expiresAt: Number.MAX_SAFE_INTEGER });
+  await assert.rejects(service.saveAccount(access, { ...oldGuardian, email: "wali-baru@example.test" }), { status: 400 });
+  await assert.rejects(service.startSession(profile(oldGuardian)), { status: 403 });
+  await assert.rejects(service.context("legacy-wali"), { status: 401 });
+  const directory = await service.centralView(await actor(admin), "akun");
+  assert(!directory.accounts.some(({ role }) => role === "guardian"));
+  assert(!directory.pendingEmails.includes(oldGuardian.email));
+  assert(!(await service.dashboard(await actor(admin))).accounts.some(({ role }) => role === "guardian"));
+  await service.saveAccount(access, { role: "student", schoolId: "a" }, oldGuardian.id);
+  await assert.rejects(service.context("legacy-wali"), { status: 401 });
+  assert.equal((await actor(oldGuardian)).actor.role, "student");
+});
+
+test("Demo displays five Bandar Lampung schools", async () => {
+  const service = createFocura(createDemoStore(), { masterEmail: demoProfile.email });
+  const access = await service.context(await service.startSession(demoProfile));
+  const { schools } = await service.centralView(access, "sekolah");
+  assert.deepEqual(schools.map(({ name }) => name),
+    [1, 2, 3, 4, 5].map((number) => `SMA Negeri ${number} Bandar Lampung`));
 });
 
 test("Admin pages return only the data needed by each section", async () => {
@@ -337,12 +349,12 @@ test("Class removal preserves learning and login, while access deactivation revo
 });
 
 test("School modules preserve defaults and constrain create, edit and removal to the assigned school", async () => {
-  const { service, actor, teacher, student, stranger, guardian, tables, emails } = fixture();
+  const { service, actor, teacher, student, stranger, tables, emails } = fixture();
   const otherTeacher = { id: "bk-other", email: "other@example.test", role: "bk", schoolId: "b", enabled: true };
   tables.Akun.push(otherTeacher);
   emails.add(otherTeacher.email);
-  const [bk, otherBk, ownStudent, otherStudent, parent] = await Promise.all(
-    [teacher, otherTeacher, student, stranger, guardian].map(actor));
+  const [bk, otherBk, ownStudent, otherStudent] = await Promise.all(
+    [teacher, otherTeacher, student, stranger].map(actor));
   const defaults = await service.modules(ownStudent);
   assert.deepEqual(defaults.map(({ previewUrl }) => previewUrl), ["/MODUL%201.pdf", "/MODUL%202.pdf", "/MODUL%203.pdf"]);
   const input = { title: "<Panduan>", description: "Regulasi diri", schoolId: "b",
@@ -356,7 +368,6 @@ test("School modules preserve defaults and constrain create, edit and removal to
   await assert.rejects(service.saveModule(otherBk, null, added.id, true), { status: 404 });
   await assert.rejects(service.saveModule(bk, { ...input, editUrl: "https://drive.google.com.example.test/file/d/FOCUS/view" }), { status: 400 });
   await assert.rejects(service.saveModule(bk, { ...input, editUrl: "https://drive.google.com/redirect" }), { status: 400 });
-  await assert.rejects(service.modules(parent), { status: 403 });
   assert.throws(() => service.saveModule(ownStudent, input), { status: 403 });
   await service.saveModule(bk, { ...input, title: "Ubah lokal" }, defaults[0].id);
   await service.saveModule(otherBk, { ...input, title: "Ubah sekolah kedua", editUrl: defaults[0].editUrl }, defaults[0].id);

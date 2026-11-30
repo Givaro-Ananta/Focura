@@ -6,7 +6,7 @@ import { JAKARTA } from "./learning-rules.js";
 import { confirmDialog, emptyState, escapeHtml, setFeedback, setupMobileMenu, showDialog, showToast } from "./ui.js";
 import { pagePath, WORKSPACES } from "./workspaces.js";
 
-const roles = { admin: "Admin Central", bk: "Guru BK", student: "Siswa", guardian: "Orang Tua/Wali" };
+const roles = { admin: "Admin Central", bk: "Guru BK", student: "Siswa" };
 const accountStatuses = {
   pending: "Menunggu persetujuan",
   rejected: "Pendaftaran ditolak",
@@ -22,7 +22,6 @@ const pageDetails = {
   siswa: ["graduation-cap", "Pantau status sesi dan progres belajar siswa."],
   sekolah: ["school", "Kelola sekolah dan kelas."],
   akun: ["shield-check", "Tetapkan peran dan izin login untuk akun yang terdaftar."],
-  "orang-tua": ["guardian", "Kelola siswa yang dapat dilihat oleh setiap orang tua atau wali."],
   rpl: ["book-guide", "Panduan pelaksanaan layanan bimbingan klasikal menggunakan Focura."],
   "beranda-bk": ["home", "Ringkasan aktivitas pendampingan."],
   pemantauan: ["chart", "Pantau aktivitas belajar, angket kebutuhan awal, dan pemetaan hambatan siswa."],
@@ -172,30 +171,19 @@ function accountRows(data, role, status, query) {
   return { rows, total, empty };
 }
 
-function guardianDirectory(data) {
-  const names = new Map(data.accounts.map(({ id, fullName, email }) => [id, identity(fullName, email)]));
-  return table(["Orang tua/wali", "Siswa", "Lepas"], data.links.map(({ guardianId, studentId }) => [
-    names.get(guardianId), names.get(studentId),
-    iconAction("unlink", "unlink", "Lepas tautan", {
-      destructive: true,
-      attrs: ` data-guardian="${escapeHtml(guardianId)}" data-student="${escapeHtml(studentId)}"`,
-    }),
-  ]), "Belum ada wali yang ditautkan ke siswa.", "guardian");
-}
-
 function accountForm(data, address) {
   const selected = data.accounts.find(({ email }) => email === address);
   const pending = selected?.registrationPending;
   const rejected = selected?.registrationRejected;
   const reviewing = pending || rejected;
-  const roleChoices = reviewing ? [["bk", roles.bk]] : address ? Object.entries(roles)
-    : [["", "Pilih peran"], ["bk", roles.bk], ["student", roles.student], ["guardian", roles.guardian]];
+  const roleChoices = reviewing ? [["bk", roles.bk]] : [["", "Pilih peran"], ...Object.entries(roles)];
   return `<form data-operation="account" data-id="${escapeHtml(selected?.id)}" class="workspace-form">
     ${rejected ? "<p>Pendaftaran ini ditolak. Untuk menyetujuinya, pilih sekolah penugasan Guru BK.</p>"
     : pending ? "<p>Pilih sekolah untuk memberi Guru BK akses ke ruang kerja sekolah tersebut.</p>" : ""}
     <label>Email Google<input class="form-control" type="email" name="email" maxlength="254" required value="${escapeHtml(address)}"${address ? " readonly" : ""}></label>
     <label>Nama<input class="form-control" name="fullName" required maxlength="120" value="${escapeHtml(selected?.fullName)}"></label>
     <label>Peran<select class="form-control" name="role" required>${options(roleChoices, selected?.role || (address ? "student" : ""))}</select></label>
+    ${address ? "" : '<p class="workspace-meta" data-admin-email-note hidden>Tambahkan email admin ke daftar izin di spreadsheet sebelum menyimpan akun.</p>'}
     <label data-account-school>Sekolah<select class="form-control" name="schoolId">${options([["", "Pilih sekolah"], ...schoolOptions(data.schools)], selected?.schoolId)}</select></label>
     <label data-account-nis>NIS<input class="form-control" name="nis" maxlength="60" value="${escapeHtml(selected?.nis)}"></label>
     ${reviewing ? '<input type="hidden" name="enabled" value="on">' : `<label class="workspace-check"><input type="checkbox" name="enabled" ${selected?.enabled !== false ? "checked" : ""}> Izinkan login</label>`}
@@ -213,6 +201,8 @@ function accountFields(form) {
   form.querySelector("[data-account-school]").hidden = !requiresSchool;
   form.elements.schoolId.required = requiresSchool;
   form.querySelector("[data-account-nis]").hidden = role !== "student";
+  const adminEmailNote = form.querySelector("[data-admin-email-note]");
+  if (adminEmailNote) adminEmailNote.hidden = role !== "admin";
 }
 
 function addSchoolOrClassFields(form) {
@@ -258,7 +248,6 @@ function renderAdminNav(pages, section, workspacePath) {
       pageItem("akun"),
       pageItem("guru-bk"),
       pageItem("siswa"),
-      pageItem("orang-tua"),
     ]),
     navGroup("ruang", "eye", "Pratinjau Ruang", [
       { href: "/bk", icon: "presentation", label: "Ruang Guru BK", active: false },
@@ -360,9 +349,8 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
 
   actions.innerHTML = `<button type="button" class="icon-action-btn" data-action="refresh" aria-label="Muat ulang" title="Muat ulang">${icon("refresh")}</button>
     ${studentsView ? `<button type="button" class="btn btn-outline" data-action="export">${icon("download")}Ekspor</button>` : ""}
-    ${section === "akun" ? `<button type="button" class="btn btn-primary" data-action="add-account" disabled>${icon("plus")}Tambah</button>` : ""}
-    ${section === "sekolah" ? `<button type="button" class="btn btn-primary" data-action="add-school-or-class">${icon("plus")}Tambah</button>` : ""}
-    ${section === "orang-tua" ? `<button type="button" class="btn btn-primary" data-action="link" disabled>${icon("link")}Tautkan</button>` : ""}`;
+    ${section === "akun" ? `<button type="button" class="btn btn-primary" data-action="add-account">${icon("plus")}Tambah</button>` : ""}
+    ${section === "sekolah" ? `<button type="button" class="btn btn-primary" data-action="add-school-or-class">${icon("plus")}Tambah</button>` : ""}`;
 
   function setCount(shown, total, noun) {
     const countEl = document.getElementById("directory-count");
@@ -424,13 +412,8 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
     } else if (section === "sekolah") {
       content.innerHTML = schoolDirectory(data);
     } else if (section === "akun") {
-      actions.querySelector('[data-action="add-account"]').disabled = !data.schools.length;
       content.innerHTML = `${accountFilters(data, accountRole, accountState, accountSearch)}<p id="directory-count" class="workspace-meta directory-count"></p><div id="directory-results" class="dashboard-panel"></div>`;
       renderAccountRows();
-    } else if (section === "orang-tua") {
-      const canLink = ["guardian", "student"].every((role) => data.accounts.some((account) => account.role === role));
-      actions.querySelector('[data-action="link"]').disabled = !canLink;
-      content.innerHTML = (canLink ? "" : '<p class="workspace-note">Siapkan profil wali dan siswa melalui menu <a href="/admin/akun">Akun</a>.</p>') + guardianDirectory(data);
     } else {
       content.innerHTML = overview(data.stats);
     }
@@ -492,7 +475,7 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
   shell.addEventListener("click", async (event) => {
     const actionButton = event.target.closest("[data-action]");
     if (!actionButton) return;
-    const { action, id, guardian, student } = actionButton.dataset;
+    const { action, id } = actionButton.dataset;
     if (action === "refresh") {
       await refresh("Data diperbarui.", true);
       return;
@@ -579,21 +562,6 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
         <div class="workspace-actions"><button class="btn btn-primary" type="submit">Tetapkan kelas</button>
         ${selected.classId ? '<button class="btn btn-outline workspace-destructive" type="submit" value="remove" formnovalidate>Keluarkan dari kelas</button>' : ""}</div>
       </form>`);
-    } else if (action === "link") {
-      const people = (role) => options([["", "Pilih akun"], ...data.accounts.filter((entry) => entry.role === role).map(({ id: accountId, fullName, email }) => [accountId, `${fullName} (${email})`])]);
-      showDialog(content, "Tautkan wali ke siswa", `<form class="workspace-form" data-operation="link">
-        <label>Orang tua/wali<select class="form-control" name="guardianId" required>${people("guardian")}</select></label>
-        <label>Siswa<select class="form-control" name="studentId" required>${people("student")}</select></label>
-        <button type="submit" class="btn btn-primary">Tautkan wali</button></form>`);
-    } else if (action === "unlink") {
-      if (await confirmDialog(content, {
-        title: "Lepas tautan wali",
-        message: "Lepas tautan orang tua/wali dari akun siswa ini?",
-        confirmLabel: "Lepas tautan",
-        destructive: true,
-      })) {
-        await save(() => api("central/guardian-links", "POST", { guardianId: guardian, studentId: student, enabled: false }));
-      }
     }
   });
 
@@ -655,7 +623,6 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
         ...form, enabled: Boolean(form.enabled), approveRejected: form.approveRejected === "on",
       }),
       class: () => api(`central/students/${id}/class`, "PATCH", { classId: remove ? null : form.classId }),
-      link: () => api("central/guardian-links", "POST", form),
     };
     await save(writes[operation], dialog, event.submitter);
   });

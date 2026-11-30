@@ -1,3 +1,5 @@
+import { DEFAULT_SCHOOLS } from "./default-schools.js";
+
 export const demoEnabled = process.env.NODE_ENV === "development" && process.env.FOCURA_LOCAL_DEMO === "1";
 
 export const demoProfile = {
@@ -15,16 +17,17 @@ export const demoProfiles = {
 };
 
 export function createDemoStore() {
+  const [firstSchool, secondSchool] = DEFAULT_SCHOOLS;
   const tables = {
     Akun: [
-      { id: "bk-1", fullName: "Guru BK Demo 1", email: "bk1@focura.test", role: "bk", schoolId: "sma-bl", enabled: true },
-      { id: "bk-2", fullName: "Guru BK Demo 2", email: "bk2@focura.test", role: "bk", schoolId: "sma-bl", enabled: true },
-      { id: "siswa-1", fullName: "Siswa Demo 1", email: "siswa1@focura.test", role: "student", schoolId: "sma-bl", classId: "bl-xi", nis: "001", enabled: true },
-      { id: "siswa-2", fullName: "Siswa Demo 2", email: "siswa2@focura.test", role: "student", schoolId: "sma-tp", classId: "tp-xi", nis: "002", enabled: true },
+      { id: "bk-1", fullName: "Guru BK Demo 1", email: "bk1@focura.test", role: "bk", schoolId: firstSchool.id, enabled: true },
+      { id: "bk-2", fullName: "Guru BK Demo 2", email: "bk2@focura.test", role: "bk", schoolId: firstSchool.id, enabled: true },
+      { id: "siswa-1", fullName: "Siswa Demo 1", email: "siswa1@focura.test", role: "student", schoolId: firstSchool.id, classId: "bl-1-xi", nis: "001", enabled: true },
+      { id: "siswa-2", fullName: "Siswa Demo 2", email: "siswa2@focura.test", role: "student", schoolId: secondSchool.id, classId: "bl-2-xi", nis: "002", enabled: true },
     ],
-    Sekolah: [{ id: "sma-bl", name: "SMA 1 Bandar Lampung" }, { id: "sma-tp", name: "SMA 1 Talang Padang" }],
-    Kelas: [{ id: "bl-xi", schoolId: "sma-bl", name: "XI" }, { id: "tp-xi", schoolId: "sma-tp", name: "XI" }],
-    TautanWali: [], Sesi: [], Belajar: [], Modul: [], Angket: [],
+    Sekolah: structuredClone(DEFAULT_SCHOOLS),
+    Kelas: [{ id: "bl-1-xi", schoolId: firstSchool.id, name: "XI" }, { id: "bl-2-xi", schoolId: secondSchool.id, name: "XI" }],
+    Sesi: [], Belajar: [], Modul: [], Angket: [],
   };
   const allowed = new Set([demoProfile.email, ...tables.Akun.map((account) => account.email)]);
   return {

@@ -4,7 +4,7 @@ import { isAppError } from "../../../server/focura.js";
 
 const routes = [
   ["GET", /^central\/overview$/, "admin", (access) => focura.dashboard(access)],
-  ["GET", /^central\/views\/(ringkasan|guru-bk|siswa|sekolah|akun|orang-tua)$/, "admin", (access, page, _, query) => focura.centralView(access, page, query.get("school"))],
+  ["GET", /^central\/views\/(ringkasan|guru-bk|siswa|sekolah|akun)$/, "admin", (access, page, _, query) => focura.centralView(access, page, query.get("school"))],
   ["GET", /^central\/schools\/([^/]+)$/, "admin", (access, id) => focura.dashboard(access, id)],
   ["POST", /^central\/schools$/, "admin", (access, _, body) => focura.saveSchool(access, body)],
   ["PATCH", /^central\/schools\/([^/]+)$/, "admin", (access, id, body) => focura.saveSchool(access, body, id)],
@@ -16,7 +16,6 @@ const routes = [
   ["DELETE", /^central\/accounts\/([^/]+)$/, "admin", (access, id) => focura.deleteAccount(access, id)],
   ["POST", /^central\/accounts\/([^/]+)\/reject-registration$/, "admin", (access, id) => focura.rejectTeacherRegistration(access, id)],
   ["PATCH", /^central\/students\/([^/]+)\/class$/, "admin", (access, id, body) => focura.setClass(access, id, body)],
-  ["POST", /^central\/guardian-links$/, "admin", (access, _, body) => focura.setGuardianLink(access, body)],
   ["GET", /^central\/student-preview\/learning$/, "admin", (access) => focura.learning(access, true)],
   ["POST", /^central\/student-preview\/learning$/, "admin", (access, _, body) => focura.updateLearning(access, body, true)],
   ["GET", /^central\/student-preview\/modules$/, "admin", (access) => focura.previewModules(access)],
@@ -27,7 +26,6 @@ const routes = [
   ["POST", /^bk\/modules$/, ["bk", "admin"], (access, _, body, query) => focura.saveModule(access, body, undefined, false, query.get("school"))],
   ["PATCH", /^bk\/modules\/([^/]+)$/, ["bk", "admin"], (access, id, body, query) => focura.saveModule(access, body, id, false, query.get("school"))],
   ["DELETE", /^bk\/modules\/([^/]+)$/, ["bk", "admin"], (access, id, _, query) => focura.saveModule(access, null, id, true, query.get("school"))],
-  ["GET", /^guardian\/children$/, "guardian", (access) => focura.children(access)],
   ["GET", /^me\/learning$/, "student", (access) => focura.learning(access)],
   ["POST", /^me\/learning$/, "student", (access, _, body) => focura.updateLearning(access, body)],
   ["GET", /^me\/modules$/, "student", (access) => focura.modules(access)],

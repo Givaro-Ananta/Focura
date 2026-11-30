@@ -3,7 +3,7 @@ import { APP_CONFIG } from "../js/config.js";
 import { driveLinks, JAKARTA, PRIORITIES, rplActivityCount, SURVEY_ITEMS } from "../js/learning-rules.js";
 
 export const SESSION_AGE = 8 * 60 * 60;
-const ROLES = ["admin", "bk", "student", "guardian"];
+const ROLES = ["admin", "bk", "student"];
 const BARRIERS = APP_CONFIG.barriersList.map(({ id }) => id);
 const dayKey = new Intl.DateTimeFormat("sv-SE", { timeZone: JAKARTA });
 const errorKind = Symbol.for("focura.requestError");
@@ -249,7 +249,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
     const [emails, { Akun, Sesi }] = await Promise.all([store.emails(), store.read("Akun", "Sesi")]);
     const session = Sesi.find((entry) => entry.id === sessionId);
     const actor = session && Akun.find((account) => account.id === session.accountId);
-    requireValue(actor?.enabled && !actor.registrationPending && !actor.registrationRejected && (!schoolRole(actor.role) || actor.schoolId) &&
+    requireValue(actor?.enabled && ROLES.includes(actor.role) && !actor.registrationPending && !actor.registrationRejected && (!schoolRole(actor.role) || actor.schoolId) &&
       emails.has(actor.email) && liveSession(session, now()), "Sesi sudah berakhir atau akses akun dinonaktifkan.", 401);
     return { actor: publicAccount(actor), emails, accounts: Akun, sessions: Sesi };
   }
@@ -298,8 +298,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
     const scope = central ? schoolId : actor.schoolId;
     const includeStudents = !page || page === "siswa";
     const includeTeachers = central && (!page || page === "guru-bk");
-    const { Sekolah, Kelas = [], Belajar = [], TautanWali } = await store.read("Sekolah",
-      ...(includeStudents ? ["Kelas", "Belajar"] : []), ...(central && !scope && !page ? ["TautanWali"] : []));
+    const { Sekolah, Kelas = [], Belajar = [] } = await store.read("Sekolah", ...(includeStudents ? ["Kelas", "Belajar"] : []));
     const active = new Set(sessions.filter((session) => liveSession(session, now())).map((session) => session.accountId));
     const schools = Sekolah.filter((school) => !scope || school.id === scope);
     if (scope) requireValue(schools.length, "Sekolah tidak ditemukan.", 404);
@@ -336,9 +335,8 @@ export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
     if (central) Object.assign(result, {
       teachers,
       stats: statistics(),
-      ...(scope ? {} : { accounts: accounts.map(publicAccount), pendingEmails: [...emails].filter((email) => !accounts.some((entry) => entry.email === email)),
-        classes: classesList,
-        links: TautanWali.filter((link) => link.enabled).map(({ guardianId, studentId }) => ({ guardianId, studentId })) }),
+      ...(scope ? {} : { accounts: accounts.filter(({ role }) => ROLES.includes(role)).map(publicAccount),
+        pendingEmails: [...emails].filter((email) => !accounts.some((entry) => entry.email === email)), classes: classesList }),
     });
     return result;
   }
@@ -435,21 +433,12 @@ export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
       allow(access, "admin");
       if (["ringkasan", "guru-bk", "siswa"].includes(page)) return dashboard(access, schoolId, page);
 
-      if (page === "orang-tua") {
-        const { TautanWali } = await store.read("TautanWali");
-        const accounts = access.accounts.filter(({ role }) => role === "guardian" || role === "student")
-          .map(({ id, fullName, email, role }) => ({ id, fullName, email, role }));
-        const roles = new Map(accounts.map(({ id, role }) => [id, role]));
-        const links = TautanWali.filter(({ enabled, guardianId, studentId }) => enabled && roles.get(guardianId) === "guardian" && roles.get(studentId) === "student")
-          .map(({ guardianId, studentId }) => ({ guardianId, studentId }));
-        return { accounts, links };
-      }
-
       const { Sekolah, Kelas = [] } = await store.read("Sekolah", ...(page === "sekolah" ? ["Kelas"] : []));
       const schools = Sekolah.map(({ id, name }) => ({ id, name }));
       if (page === "sekolah") return { schools, classes: Kelas.map(({ id, name, schoolId }) => ({ id, name, schoolId })) };
-      const accounts = access.accounts.map((account) => ({ ...publicAccount(account), emailAllowed: access.emails.has(account.email) }));
-      const existing = new Set(accounts.map(({ email }) => email));
+      const accounts = access.accounts.filter(({ role }) => ROLES.includes(role))
+        .map((account) => ({ ...publicAccount(account), emailAllowed: access.emails.has(account.email) }));
+      const existing = new Set(access.accounts.map(({ email }) => email));
       const pendingEmails = [...access.emails].filter((email) => !existing.has(email));
       const protectedEmails = protectedAccountEmails(access).filter((email) => existing.has(email) || access.emails.has(email));
       return { schools, accounts, pendingEmails, protectedEmails };
@@ -495,7 +484,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
       allow(access, "admin");
       return serialize(async () => {
         const emailWithoutProfile = emailAddress(address);
-        const { Akun, Sesi, TautanWali } = await store.read("Akun", ...(id ? ["Sesi", "TautanWali"] : []));
+        const { Akun, Sesi } = await store.read("Akun", ...(id ? ["Sesi"] : []));
         const account = Akun.find((entry) => id ? entry.id === id : entry.email === emailWithoutProfile);
         if (id && !account) return;
         requireValue(id || !account, "Email sudah memiliki profil akun. Muat ulang daftar akun.", 409);
@@ -504,9 +493,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
         requireValue(!protectedAccountEmails(access).includes(email), "Akun sendiri dan akun Master Admin dilindungi.", 403);
         await store.removeEmail(email);
         if (!account) return;
-        const links = TautanWali.filter((link) => link.enabled && (link.guardianId === id || link.studentId === id))
-          .map((link) => ["TautanWali", { ...link, enabled: false }]);
-        await store.write([["Akun", account, "delete"], ...revoke(Sesi, id), ...links]);
+        await store.write([["Akun", account, "delete"], ...revoke(Sesi, id)]);
       });
     },
 
@@ -589,7 +576,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
         if (previous?.registrationRejected && enabled) account.registrationRejected = false;
         // Izin email saja belum memberi akses jika penyimpanan profil gagal.
         if (!emails.has(email) && (!previous || (registration && enabled))) await store.addEmail(email);
-        await store.write([["Akun", account], ...(!enabled && id ? revoke(Sesi, id) : [])]);
+        await store.write([["Akun", account], ...(id && (!enabled || !ROLES.includes(previous.role)) ? revoke(Sesi, id) : [])]);
       });
     },
 
@@ -602,28 +589,6 @@ export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
         requireValue(classId === null || Kelas.some((entry) => entry.id === classId && entry.schoolId === student.schoolId), "Kelas harus berada di sekolah siswa.");
         await store.write([["Akun", { ...student, classId }]]);
       });
-    },
-
-    setGuardianLink(access, { guardianId, studentId, enabled = true }) {
-      allow(access, "admin");
-      return serialize(async () => {
-        const { Akun, TautanWali } = await store.read("Akun", "TautanWali");
-        requireValue(Akun.some((entry) => entry.id === guardianId && entry.role === "guardian") &&
-          Akun.some((entry) => entry.id === studentId && entry.role === "student") && typeof enabled === "boolean", "Pilih akun wali dan siswa yang valid.");
-        const previous = TautanWali.find((entry) => entry.guardianId === guardianId && entry.studentId === studentId);
-        await store.write([["TautanWali", { ...previous, id: previous?.id || randomUUID(), guardianId, studentId, enabled }]]);
-      });
-    },
-
-    async children(access) {
-      allow(access, "guardian");
-      const { TautanWali, Sekolah, Kelas } = await store.read("TautanWali", "Sekolah", "Kelas");
-      const linked = new Set(TautanWali.filter((entry) => entry.enabled && entry.guardianId === access.actor.id).map((entry) => entry.studentId));
-      return access.accounts.filter((entry) => entry.role === "student" && linked.has(entry.id)).map((entry) => ({
-        fullName: entry.fullName,
-        school: Sekolah.find((school) => school.id === entry.schoolId)?.name,
-        kelas: Kelas.find((grade) => grade.id === entry.classId)?.name || "Belum Memiliki Kelas",
-      }));
     },
 
     async learning(access, preview = false) {

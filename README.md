@@ -1,6 +1,6 @@
 # Focura — Ruang Fokus
 
-Aplikasi Next.js untuk layanan bimbingan dan konseling SMA. Focura membantu siswa melatih fokus dan mencatat progres belajar. Guru BK, Admin Central, dan orang tua/wali memiliki ruang kerja sesuai perannya.
+Aplikasi Next.js untuk layanan bimbingan dan konseling SMA. Focura membantu siswa melatih fokus dan mencatat progres belajar. Peran yang tersedia adalah Siswa, Guru BK, dan Admin Central.
 
 ## Login demo
 
@@ -13,18 +13,17 @@ npm run demo
 
 1. Buka [http://127.0.0.1:3001](http://127.0.0.1:3001) setelah server siap.
 2. Pilih akun demo di halaman masuk. **Admin Central** membuka **Ringkasan**, **Guru BK** membuka **Beranda Konselor**, dan **Siswa** membuka ruang pribadi.
-3. Pilih siswa Bandar Lampung untuk menguji tugas, fokus, refleksi, dan materi yang dikelola Guru BK demo. Siswa Talang Padang dapat dipakai untuk memeriksa pembatasan materi lintas sekolah.
+3. Pilih siswa SMAN 1 untuk menguji tugas, fokus, refleksi, dan materi yang dikelola Guru BK demo. Siswa SMAN 2 dapat dipakai untuk memeriksa pembatasan materi lintas sekolah.
 
-Demo memuat dua sekolah contoh. Semua perubahan tersimpan di memori dan dihapus saat server dimulai ulang. Gunakan `Ctrl+C` di terminal untuk menghentikan demo.
+Demo memuat SMA Negeri 1 sampai 5 Bandar Lampung. Semua perubahan tersimpan di memori dan dihapus saat server dimulai ulang. Gunakan `Ctrl+C` di terminal untuk menghentikan demo.
 
 ## Fitur yang tersedia
 
 | Peran | Fitur |
 | --- | --- |
-| Admin Central | Melihat jumlah Guru BK dan siswa yang sedang login, mengelola sekolah dan kelas, menambah akun Guru BK dan siswa, meninjau pendaftaran, dan menautkan wali ke siswa. Direktori siswa menyediakan filter sekolah dan kelas serta ekspor Excel. |
+| Admin Central | Melihat jumlah Guru BK dan siswa yang sedang login, mengelola sekolah, kelas, dan akun, serta meninjau pendaftaran Guru BK. Direktori siswa menyediakan filter sekolah dan kelas serta ekspor Excel. |
 | Guru BK | Melihat ringkasan sekolah dan mencari atau memfilter peserta didik. Guru BK dapat memantau angket awal dan hambatan secara terpisah, mengelola materi untuk sekolahnya, mencetak RPL, mengimpor angket, serta mengekspor rekap Excel. |
 | Siswa | Membuka materi sekolah, menyimpan pemetaan hambatan, mengelola tugas, menggunakan timer dengan target belajar, mencatat refleksi privat, melihat progres, mengimpor tugas, mengekspor Excel, membuka formulir konsultasi, dan membaca atau mencetak RPL. |
-| Orang tua/wali | Melihat nama, sekolah, dan kelas anak yang ditautkan oleh Admin Central. |
 
 ## Menjalankan dengan Google OAuth dan Google Sheets
 
@@ -48,7 +47,7 @@ Jalankan `npm run setup:sheets` sekali untuk menyiapkan tab operasional. Setelah
 - Admin Central dapat membuka **Akun → Tambah akun** untuk Guru BK dan siswa. Focura menambahkan email ke tab `Email` dan menyimpan profil di tab `Akun` pada spreadsheet operasional.
 - Guru BK dapat memilih **Daftar sebagai Guru BK** dan memverifikasi akun Google. Pendaftaran muncul di menu **Akun** dengan status **Menunggu persetujuan**. Admin memilih sekolah dan menyetujui pendaftaran untuk menambahkan email ke daftar izin dan membuka akses.
 - Gunakan filter **Peran** dan **Status akun** secara bersamaan untuk menemukan akun yang perlu ditinjau, misalnya Guru BK yang menunggu persetujuan.
-- Untuk peran lain, tambahkan email ke tab `Email` lalu buat profil dari menu **Akun**. Jika penyimpanan akun terhenti setelah email ditambahkan, muat ulang menu **Akun** dan lanjutkan dari **Buat profil** atau **Tinjau pendaftaran**.
+- Untuk akun Admin Central, tambahkan email ke tab `Email` lalu buat profil dari menu **Akun**. Jika penyimpanan akun terhenti setelah email ditambahkan, muat ulang menu **Akun** dan lanjutkan dari **Buat profil** atau **Tinjau pendaftaran**.
 
 Spreadsheet operasional dikelola aplikasi. Untuk tahap awal, jalankan satu proses Next.js agar perubahan yang bergantung pada data dari Sheets diproses secara berurutan. Deployment dengan beberapa proses memerlukan koordinasi penulisan bersama. Focura memeriksa daftar email, izin akun, dan sesi saat data terlindungi diminta.
 

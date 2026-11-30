@@ -37,15 +37,12 @@ menerapkan peran serta izin akses di Focura.
 - Siswa. Masuk dengan akun Google yang emailnya tercantum di spreadsheet.
   NIS digunakan sebagai data identitas siswa di sekolah. Siswa mengakses
   ruang belajar dan data miliknya sendiri.
-- Orang tua/wali. Masuk dengan akun sendiri dan hanya dapat membaca informasi
-  anak yang ditautkan ke akunnya oleh Admin Central, seperti nama, kelas,
-  dan sekolah. Isi refleksi dan konsultasi siswa bersifat pribadi.
 
 3. Dashboard Admin Central
 
 - Dashboard pusat menampilkan ringkasan seluruh sekolah dan rincian per
-  sekolah. Contoh sekolah untuk pengujian adalah SMA 1 Bandar Lampung dan
-  SMA 1 Talang Padang. Admin Central dapat menambah dan mengubah data sekolah.
+  sekolah. Lima sekolah awal adalah SMA Negeri 1 sampai 5 Bandar Lampung.
+  Admin Central dapat menambah dan mengubah data sekolah.
 - Untuk setiap sekolah, dashboard menampilkan jumlah akun Guru BK dan siswa
   yang terdaftar serta jumlah akun dari masing-masing peran yang sedang login.
   Daftar Guru BK dan daftar siswa menampilkan nama, sekolah, status sesi, dan
@@ -60,10 +57,10 @@ menerapkan peran serta izin akses di Focura.
 4. Pengelolaan akun dan keanggotaan kelas
 
 - Admin Central dapat menambah dan mengubah akun, menetapkan peran, menetapkan
-  sekolah bagi Guru BK dan siswa, menautkan orang tua/wali dengan siswa, serta
-  mengaktifkan atau menonaktifkan izin login. Pada tahap enrollment, Master
-  Admin cukup memasukkan email ke spreadsheet. Pengaturan peran, sekolah,
-  kelas, dan tautan wali dilakukan sesuai kebutuhan akun di Focura.
+  sekolah bagi Guru BK dan siswa, serta mengaktifkan atau menonaktifkan izin
+  login. Pada tahap enrollment, Master Admin cukup memasukkan email ke
+  spreadsheet. Pengaturan peran, sekolah, dan kelas dilakukan sesuai
+  kebutuhan akun di Focura.
 - Dari daftar siswa di suatu kelas, Admin Central dapat memilih Keluarkan
   dari Kelas. Siswa hilang dari daftar kelas itu dan tampil dengan status
   Belum Memiliki Kelas di daftar siswa sekolah. Admin Central dapat menetapkan
@@ -75,12 +72,10 @@ menerapkan peran serta izin akses di Focura.
 
 5. Kebutuhan implementasi
 
-- Akun, peran, sekolah, keanggotaan kelas, relasi orang tua/wali, dan status
-  sesi dikelola di server agar perubahan berlaku lintas perangkat. Server
+- Akun, peran, sekolah, keanggotaan kelas, dan status sesi dikelola di server
+  agar perubahan berlaku lintas perangkat. Server
   memeriksa sesi, peran, dan cakupan sekolah pada setiap permintaan data,
-  termasuk ekspor rekap jika tersedia untuk peran tersebut. Pada permintaan
-  dari orang tua/wali, server juga memeriksa hubungan akun dengan siswa
-  yang datanya diminta.
+  termasuk ekspor rekap jika tersedia untuk peran tersebut.
 - Google menangani autentikasi, dan server Focura memeriksa email yang
   diizinkan serta mengelola sesi aplikasi. Kredensial Guru BK/Admin yang
   tertanam pada JavaScript perlu dihapus dari implementasi baru. Jika data
@@ -95,12 +90,13 @@ menerapkan peran serta izin akses di Focura.
 
 6. Kriteria penerimaan
 
-1. Di satu sekolah, dua Guru BK dapat masuk dengan akun masing-masing. Siswa,
-   Admin Central, dan orang tua/wali juga bisa masuk ke ruang sesuai perannya.
-2. Guru BK di SMA 1 Bandar Lampung dapat melihat siapa saja siswa sekolahnya
-   yang sedang login. Permintaan untuk data guru atau data SMA 1 Talang Padang ditolak oleh server.
+1. Di satu sekolah, dua Guru BK dapat masuk dengan akun masing-masing. Siswa
+   dan Admin Central juga bisa masuk ke ruang sesuai perannya.
+2. Guru BK di SMA Negeri 1 Bandar Lampung dapat melihat siapa saja siswa
+   sekolahnya yang sedang login. Server menolak permintaan data guru atau
+   data sekolah lain.
 3. Admin Central dapat melihat daftar dan jumlah Guru BK serta siswa yang
-   sedang login di kedua sekolah dari satu dashboard. Seorang siswa yang
+   sedang login di kelima sekolah dari satu dashboard. Seorang siswa yang
    masuk dari dua perangkat terhitung satu kali.
 4. Admin Central dapat menambahkan akun, mengubah peran atau sekolah, dan
    mengatur izin login. Server menerapkan perubahan saat akses berikutnya.
@@ -108,8 +104,6 @@ menerapkan peran serta izin akses di Focura.
    daftar kelas tersebut dan muncul di daftar sekolah dengan status Belum
    Memiliki Kelas. Siswa tetap dapat masuk jika akun aktif dan masih dapat
    membuka catatan belajarnya. Admin Central dapat menetapkan kelas baru.
-6. Orang tua/wali dapat membaca informasi anak yang tertaut ke akunnya.
-   Server menolak permintaan untuk data siswa yang tidak tertaut.
-7. Server menolak login Focura jika email Google pengguna belum tercatat di
+6. Server menolak login Focura jika email Google pengguna belum tercatat di
    spreadsheet. Email yang sudah ditambahkan Master Admin dapat dipakai untuk
    masuk melalui Google jika izin akses akun aktif.

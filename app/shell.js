@@ -10,11 +10,11 @@ export default async function FocuraShell({ workspace, section }) {
   );
   const studentPreview = workspace === "admin" && section === "pratinjau-siswa";
   const template = await readFile(join(process.cwd(), "index.html"), "utf8");
-  const [login, student, monitor, guardian, shared] = template.split("<body>")[1].split("</body>")[0]
-    .split(/<!-- workspace:(?:student|monitor|guardian|shared) -->/);
+  const [login, student, monitor, shared] = template.split("<body>")[1].split("</body>")[0]
+    .split(/<!-- workspace:(?:student|monitor|shared) -->/);
   return <>
     <div id="focura" data-demo={demoEnabled || undefined} data-oauth-testing={oauthTesting || undefined} data-workspace={workspace} data-section={section}
-      dangerouslySetInnerHTML={{ __html: login + (studentPreview ? student : workspace ? monitor : student + guardian) + shared }} />
+      dangerouslySetInnerHTML={{ __html: login + (studentPreview || !workspace ? student : monitor) + shared }} />
     <div id="workspace-loading" className="workspace-loading" role="status" aria-live="polite">
       <div className="workspace-loading-card">
         <img src="/assets/svg/logo-focura.svg" alt="" width="44" height="44" />
