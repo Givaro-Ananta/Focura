@@ -11,10 +11,21 @@ function dropdownIcon(name) {
 export function setupDropdowns(root) {
   let nextId = 0;
   let current;
+  let listPointerActive = false;
+  let listPointerTimer = 0;
   const listeners = new AbortController();
   const fieldEvents = { signal: listeners.signal };
 
+  function clearListPointer() {
+    listPointerActive = false;
+    if (listPointerTimer) {
+      window.clearTimeout(listPointerTimer);
+      listPointerTimer = 0;
+    }
+  }
+
   function close() {
+    clearListPointer();
     if (!current) return;
     const { trigger, list } = current;
     current = null;
@@ -159,6 +170,8 @@ export function setupDropdowns(root) {
     }, fieldEvents);
     list.addEventListener("pointerdown", (event) => {
       if (event.pointerType === "mouse") event.preventDefault();
+      clearListPointer();
+      listPointerActive = true;
     }, fieldEvents);
     list.addEventListener("click", (event) => {
       event.preventDefault();
@@ -231,11 +244,22 @@ export function setupDropdowns(root) {
     attributeFilter: ["disabled", "required", "selected", "label", "value"] });
 
   const options = { signal: listeners.signal, capture: true };
-  function closeOutside({ target }) {
-    if (current && !current.wrapper.contains(target)) close();
+  function closeOutside(event) {
+    if (!current) return;
+    const { target } = event;
+    if (event.type === "focusin" && listPointerActive) return;
+    if (current.wrapper.contains(target) || current.list.contains(target)) return;
+    close();
   }
+  const scheduleClearListPointer = () => {
+    if (!listPointerActive) return;
+    if (listPointerTimer) window.clearTimeout(listPointerTimer);
+    listPointerTimer = window.setTimeout(clearListPointer, 350);
+  };
   document.addEventListener("pointerdown", closeOutside, options);
   document.addEventListener("focusin", closeOutside, options);
+  document.addEventListener("pointerup", scheduleClearListPointer, fieldEvents);
+  document.addEventListener("pointercancel", scheduleClearListPointer, fieldEvents);
   document.addEventListener("scroll", (event) => {
     if (current && event.target !== current.list) position();
   }, options);
