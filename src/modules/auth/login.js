@@ -1,7 +1,7 @@
 import { api, loginUser } from "../../services/auth.js";
 import { syncDropdown } from "../../utils/dropdowns.js";
 import { escapeHtml, setFeedback, setPasswordVisibility, showDialog, wirePasswordToggle } from "../../utils/ui.js";
-import { pagePath } from "../../lib/constants/workspaces.js";
+import { pagePath } from "../../constants/workspaces.js";
 
 const LOGIN_ERRORS = {
   InvalidCredentials: "NIS/NIP atau password salah. Periksa kembali isianmu.",

@@ -4,8 +4,8 @@
  * - Menggunakan SheetJS (XLSX) yang dimuat oleh shell Next.js.
  */
 
-import { APP_CONFIG } from "../lib/constants/config.js";
-import { JAKARTA, SURVEY_ITEMS } from "../lib/constants/learning-rules.js";
+import { APP_CONFIG } from "../constants/config.js";
+import { JAKARTA, SURVEY_ITEMS } from "../constants/learning-rules.js";
 
 const taskColumns = ["Tugas", "Prioritas", "Status", "Tanggal"];
 const surveyColumns = ["Kode_Respons", ...Object.keys(SURVEY_ITEMS)];

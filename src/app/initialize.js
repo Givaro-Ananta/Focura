@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect } from "react";
-import { initializeApp } from "../modules/student/app.js";
+import { initializeApp } from "../modules/app.js";
 import { setupDropdowns } from "../utils/dropdowns.js";
 
 export default function Initialize() {

@@ -4,18 +4,18 @@
  * Materi belajar, Konsultasi Google Form, RPL Klasikal, dan Ruang Admin Guru BK.
  */
 
-import { APP_CONFIG } from "../../lib/constants/config.js";
-import { getActiveSession, logoutUser } from "../../services/auth.js";
-import { getStudentData, loadStudentData, loadStudentModules, updateStudentData, useStudentPreview } from "../../services/storage.js";
-import { exportStudentWorkbook, importReportText, importStudentWorkbook } from "../../utils/excel-sync.js";
-import { syncDropdown } from "../../utils/dropdowns.js";
-import { setupFocusTimer } from "./focus-timer.js";
-import { JAKARTA } from "../../lib/constants/learning-rules.js";
-import { setupLogin } from "../auth/login.js";
-import { setupMonitor } from "../staff/monitor.js";
-import { openChangePasswordDialog } from "../auth/password.js";
-import { confirmDialog, emptyState, escapeHtml, openModuleModal, setFeedback, setupMobileMenu, showToast } from "../../utils/ui.js";
-import { pagePath, WORKSPACES } from "../../lib/constants/workspaces.js";
+import { APP_CONFIG } from "../constants/config.js";
+import { getActiveSession, logoutUser } from "../services/auth.js";
+import { getStudentData, loadStudentData, loadStudentModules, updateStudentData, useStudentPreview } from "../services/storage.js";
+import { exportStudentWorkbook, importReportText, importStudentWorkbook } from "../utils/excel-sync.js";
+import { syncDropdown } from "../utils/dropdowns.js";
+import { setupFocusTimer } from "./student/focus-timer.js";
+import { JAKARTA } from "../constants/learning-rules.js";
+import { setupLogin } from "./auth/login.js";
+import { setupMonitor } from "./staff/monitor.js";
+import { openChangePasswordDialog } from "./auth/password.js";
+import { confirmDialog, emptyState, escapeHtml, openModuleModal, setFeedback, setupMobileMenu, showToast } from "../utils/ui.js";
+import { pagePath, WORKSPACES } from "../constants/workspaces.js";
 
 export async function initializeApp() {
   const root = document.getElementById("focura");

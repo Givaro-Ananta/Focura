@@ -1,10 +1,10 @@
 import { api } from "../../services/auth.js";
 import { setupBkPage } from "./bk.js";
 import { exportAdminRecapWorkbook } from "../../utils/excel-sync.js";
-import { APP_CONFIG } from "../../lib/constants/config.js";
-import { JAKARTA } from "../../lib/constants/learning-rules.js";
+import { APP_CONFIG } from "../../constants/config.js";
+import { JAKARTA } from "../../constants/learning-rules.js";
 import { confirmDialog, emptyState, escapeHtml, setFeedback, setupMobileMenu, showDialog, showToast } from "../../utils/ui.js";
-import { pagePath, WORKSPACES } from "../../lib/constants/workspaces.js";
+import { pagePath, WORKSPACES } from "../../constants/workspaces.js";
 
 const roles = { admin: "Admin", bk: "Guru BK", student: "Siswa" };
 const accountStatuses = {
