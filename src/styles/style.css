@@ -217,7 +217,7 @@ body {
       fill: #fff;
     }
 
-    & .meta-inline > span + span::before {
+    & .meta-inline>span+span::before {
       background: rgb(255 255 255 / 40%);
     }
 
@@ -1001,6 +1001,7 @@ input[type="checkbox"] {
   color: var(--text-muted);
   font-size: 0.875rem;
   line-height: 1.5;
+  text-align: center;
 }
 
 .auth-admin-topbar {
@@ -1067,6 +1068,7 @@ input[type="checkbox"] {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .auth-back-icon-link,
   .auth-back-icon-link .ui-icon {
     transition: none;
@@ -1430,7 +1432,7 @@ select.form-control {
   border-top: 1px solid var(--border);
 }
 
-.student-account .btn + .btn {
+.student-account .btn+.btn {
   margin-top: 8px;
 }
 
@@ -1685,12 +1687,12 @@ select.form-control {
   gap: 4px 0;
 }
 
-.meta-inline > span {
+.meta-inline>span {
   display: inline-flex;
   align-items: center;
 }
 
-.meta-inline > span + span::before {
+.meta-inline>span+span::before {
   content: "";
   display: inline-block;
   width: 1px;
@@ -2325,7 +2327,9 @@ th {
   }
 
   @keyframes loading-pulse {
-    0%, 100% {
+
+    0%,
+    100% {
       opacity: 1;
     }
 
@@ -2794,7 +2798,7 @@ th {
   color: var(--text-muted);
 }
 
-.inline-filter > span {
+.inline-filter>span {
   white-space: nowrap;
 }
 
@@ -3298,7 +3302,9 @@ th {
   }
 }
 
-@media (max-width: 780px), (orientation: portrait) {
+@media (max-width: 780px),
+(orientation: portrait) {
+
   html,
   body {
     overflow-x: hidden;
@@ -3971,6 +3977,7 @@ th {
 }
 
 @media (prefers-reduced-motion: reduce) {
+
   .module-book:is(:hover, :focus-visible) .book-cover,
   .module-book:is(:hover, :focus-visible) .book-leaf {
     opacity: 0;
@@ -3985,6 +3992,7 @@ th {
 
 @media screen and (min-height: 42rem) {
   @container dashboard (min-width: 56rem) {
+
     .card.dashboard-fill>.panel-title,
     .dashboard-fill>.card :is(.panel-title, h2, h3),
     .dashboard-fill>.workspace-section-heading h2 {
@@ -4336,6 +4344,7 @@ th {
       opacity: 0;
       transform: translateY(-4px) scale(0.985);
     }
+
     to {
       opacity: 1;
       transform: translateY(0) scale(1);
