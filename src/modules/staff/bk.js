@@ -85,7 +85,7 @@ export async function setupBkPage(section, { content, feedback, actions, bkApi, 
 }
 
 async function setupMaterials(content, feedback, actions, bkApi) {
-  actions.innerHTML = `<button type="button" class="btn btn-primary">${svgIcon("plus")}Tambah</button>`;
+  actions.innerHTML = `<button type="button" class="btn btn-primary btn-accent">${svgIcon("plus")}Tambah</button>`;
   const add = actions.querySelector("button");
   let modules = [];
   let busy = false;

@@ -199,3 +199,17 @@ export function confirmDialog(container, { title, message, confirmLabel = "Lanju
     dialog.showModal();
   });
 }
+
+export function setPasswordVisibility(input, button, visible) {
+  if (!input) return;
+  input.type = visible ? "text" : "password";
+  if (!button) return;
+  button.setAttribute("aria-pressed", String(visible));
+  button.setAttribute("aria-label", visible ? "Sembunyikan password" : "Tampilkan password");
+  button.querySelector("use")?.setAttribute("href", `/assets/svg/interface.svg#${visible ? "eye-off" : "eye"}`);
+}
+
+export function wirePasswordToggle(input, button) {
+  if (!input || !button) return;
+  button.addEventListener("click", () => setPasswordVisibility(input, button, input.type === "password"));
+}

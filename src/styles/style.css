@@ -819,14 +819,32 @@ input[type="checkbox"] {
   cursor: pointer;
 }
 
+.auth-password-toggle .ui-icon {
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), color 200ms ease;
+}
+
 .auth-password-toggle:hover:not(:disabled) {
-  color: var(--text-main);
-  background: var(--bg-soft);
+  color: var(--primary-dark);
+  background: transparent;
+}
+
+.auth-password-toggle:hover:not(:disabled) .ui-icon {
+  transform: scale(1.12);
 }
 
 .auth-password-toggle:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .auth-password-toggle .ui-icon {
+    transition: none;
+  }
+
+  .auth-password-toggle:hover:not(:disabled) .ui-icon {
+    transform: none;
+  }
 }
 
 .auth-label-row {
@@ -1276,14 +1294,16 @@ select.form-control {
 
 #btn-password-login,
 #btn-start-timer,
-#sec-tugas .task-form .btn-primary {
+#sec-tugas .task-form .btn-primary,
+.btn-accent {
   background: var(--accent-amber);
   color: var(--text-main);
 }
 
 #btn-password-login:hover:not(:disabled),
 #btn-start-timer:hover:not(:disabled),
-#sec-tugas .task-form .btn-primary:hover:not(:disabled) {
+#sec-tugas .task-form .btn-primary:hover:not(:disabled),
+.btn-accent:hover:not(:disabled) {
   background: var(--accent-amber-hover);
   box-shadow: 0 4px 14px var(--accent-amber-glow);
 }
@@ -2970,16 +2990,31 @@ th {
 .workspace-dialog-close .ui-icon {
   width: 16px;
   height: 16px;
+  transition: transform 200ms cubic-bezier(0.22, 1, 0.36, 1), color 200ms ease;
 }
 
 .workspace-dialog-close:hover {
-  background: var(--bg-soft);
+  background: transparent;
   color: var(--text-main);
+}
+
+.workspace-dialog-close:hover .ui-icon {
+  transform: scale(1.14);
 }
 
 .workspace-dialog-close:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .workspace-dialog-close .ui-icon {
+    transition: none;
+  }
+
+  .workspace-dialog-close:hover .ui-icon {
+    transform: none;
+  }
 }
 
 .workspace-form {
@@ -4205,18 +4240,6 @@ th {
   .workspace-dialog-close,
   .focura-toast {
     transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease, box-shadow 150ms ease, transform 150ms ease;
-  }
-
-  .workspace-dialog-close .ui-icon {
-    transition: transform 180ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .workspace-dialog-close:hover .ui-icon {
-    transform: rotate(90deg) scale(1.06);
-  }
-
-  .workspace-dialog-close:active .ui-icon {
-    transform: rotate(90deg) scale(0.94);
   }
 
   .rpl-gauge-fill {

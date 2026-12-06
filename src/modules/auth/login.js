@@ -1,6 +1,6 @@
 import { api, loginUser } from "../../services/auth.js";
 import { syncDropdown } from "../../utils/dropdowns.js";
-import { escapeHtml, setFeedback, showDialog } from "../../utils/ui.js";
+import { escapeHtml, setFeedback, setPasswordVisibility, showDialog, wirePasswordToggle } from "../../utils/ui.js";
 import { pagePath } from "../../lib/constants/workspaces.js";
 
 const LOGIN_ERRORS = {
@@ -128,20 +128,6 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
     setFieldError(identifierError, identifier, "");
     setFieldError(passwordError, password, "");
     setFieldError(adminError, null, "");
-  }
-
-  function setPasswordVisibility(input, button, visible) {
-    if (!input) return;
-    input.type = visible ? "text" : "password";
-    if (!button) return;
-    button.setAttribute("aria-pressed", String(visible));
-    button.setAttribute("aria-label", visible ? "Sembunyikan password" : "Tampilkan password");
-    button.querySelector("use")?.setAttribute("href", `/assets/svg/interface.svg#${visible ? "eye-off" : "eye"}`);
-  }
-
-  function wirePasswordToggle(input, button) {
-    if (!input || !button) return;
-    button.addEventListener("click", () => setPasswordVisibility(input, button, input.type === "password"));
   }
 
   function destination() {

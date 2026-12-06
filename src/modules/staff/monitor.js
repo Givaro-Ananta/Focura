@@ -418,8 +418,8 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
 
   actions.innerHTML = `<button type="button" class="icon-action-btn" data-action="refresh" aria-label="Muat ulang" title="Muat ulang">${icon("refresh")}</button>
     ${studentsView ? `<button type="button" class="btn btn-outline" data-action="export">${icon("download")}Ekspor</button>` : ""}
-    ${section === "akun" ? `<button type="button" class="btn btn-primary" data-action="add-account">${icon("plus")}Tambah</button>` : ""}
-    ${section === "sekolah" ? `<button type="button" class="btn btn-primary" data-action="add-school-or-class">${icon("plus")}Tambah</button>` : ""}`;
+    ${section === "akun" ? `<button type="button" class="btn btn-primary btn-accent" data-action="add-account">${icon("plus")}Tambah</button>` : ""}
+    ${section === "sekolah" ? `<button type="button" class="btn btn-primary btn-accent" data-action="add-school-or-class">${icon("plus")}Tambah</button>` : ""}`;
 
   function setCount(shown, total, noun) {
     const countEl = document.getElementById("directory-count");

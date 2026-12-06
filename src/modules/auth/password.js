@@ -1,5 +1,5 @@
 import { api, logoutUser } from "../../services/auth.js";
-import { escapeHtml, setFeedback, showToast } from "../../utils/ui.js";
+import { escapeHtml, setFeedback, showToast, wirePasswordToggle } from "../../utils/ui.js";
 
 export function openChangePasswordDialog({ required = false, name = "", onSuccess } = {}) {
   const host = document.getElementById("focura") || document.body;
@@ -14,18 +14,36 @@ export function openChangePasswordDialog({ required = false, name = "", onSucces
     </div>
     ${required ? `<p class="password-dialog-lead">Password sementara${name ? ` untuk <strong>${escapeHtml(name)}</strong>` : ""} sudah dipakai. Buat password baru sebelum melanjutkan ke ruang Focura.</p>` : ""}
     <form class="workspace-form" novalidate>
-      <label>Password saat ini
-        <input class="form-control" type="password" name="currentPassword" autocomplete="current-password"
-          minlength="8" maxlength="128" required>
-      </label>
-      <label>Password baru
-        <input class="form-control" type="password" name="newPassword" autocomplete="new-password"
-          minlength="8" maxlength="128" required>
-      </label>
-      <label>Ulangi password baru
-        <input class="form-control" type="password" name="confirmPassword" autocomplete="new-password"
-          minlength="8" maxlength="128" required>
-      </label>
+      <div class="workspace-field">
+        <label for="change-current-password">Password saat ini</label>
+        <div class="auth-password-wrap">
+          <input id="change-current-password" class="form-control" type="password" name="currentPassword"
+            autocomplete="current-password" minlength="8" maxlength="128" required>
+          <button type="button" class="auth-password-toggle" aria-label="Tampilkan password" aria-pressed="false">
+            <svg class="ui-icon" aria-hidden="true"><use href="/assets/svg/interface.svg#eye" /></svg>
+          </button>
+        </div>
+      </div>
+      <div class="workspace-field">
+        <label for="change-new-password">Password baru</label>
+        <div class="auth-password-wrap">
+          <input id="change-new-password" class="form-control" type="password" name="newPassword"
+            autocomplete="new-password" minlength="8" maxlength="128" required>
+          <button type="button" class="auth-password-toggle" aria-label="Tampilkan password" aria-pressed="false">
+            <svg class="ui-icon" aria-hidden="true"><use href="/assets/svg/interface.svg#eye" /></svg>
+          </button>
+        </div>
+      </div>
+      <div class="workspace-field">
+        <label for="change-confirm-password">Ulangi password baru</label>
+        <div class="auth-password-wrap">
+          <input id="change-confirm-password" class="form-control" type="password" name="confirmPassword"
+            autocomplete="new-password" minlength="8" maxlength="128" required>
+          <button type="button" class="auth-password-toggle" aria-label="Tampilkan password" aria-pressed="false">
+            <svg class="ui-icon" aria-hidden="true"><use href="/assets/svg/interface.svg#eye" /></svg>
+          </button>
+        </div>
+      </div>
       <p class="workspace-feedback" role="status"></p>
       <div class="workspace-actions">
         <button type="submit" class="btn btn-primary">Simpan password</button>
@@ -44,6 +62,9 @@ export function openChangePasswordDialog({ required = false, name = "", onSucces
   }
   dialog.querySelector('[data-password-action="logout"]')?.addEventListener("click", () => logoutUser());
   const form = dialog.querySelector("form");
+  form.querySelectorAll(".auth-password-wrap").forEach((wrap) => {
+    wirePasswordToggle(wrap.querySelector("input"), wrap.querySelector(".auth-password-toggle"));
+  });
   const feedback = dialog.querySelector(".workspace-feedback");
   const submit = form.querySelector('button[type="submit"]');
   form.addEventListener("submit", async (event) => {
