@@ -33,6 +33,7 @@
   --success: #16a34a;
   --success-light: #dcfce7;
   --text-main: #14213a;
+  --text-ink: #0f172a;
   --text-muted: #4c5b73;
   --text-placeholder: #55657d;
   --border: #dfe6f0;
@@ -45,6 +46,7 @@
   --auth-scrim-top: rgb(245 247 251 / 72%);
   --auth-scrim-mid: rgb(245 247 251 / 25%);
   --auth-header-shadow: 0 1px 10px var(--auth-glass-bg);
+  --auth-sub-shadow: 0 1px 8px var(--auth-glass-bg);
   --auth-photo-shadow: 0 12px 28px rgb(20 33 58 / 14%);
   --radius-md: 12px;
   --radius-lg: 18px;
@@ -339,6 +341,21 @@ button {
 
 input[type="checkbox"] {
   accent-color: var(--primary);
+}
+
+a,
+button,
+summary,
+[role="button"],
+[role="tab"],
+[role="option"],
+[role="combobox"],
+input,
+select,
+textarea,
+label,
+.auth-logo-row {
+  -webkit-tap-highlight-color: transparent;
 }
 
 :focus-visible,
@@ -1234,7 +1251,22 @@ textarea.form-control {
   resize: vertical;
 }
 
-.form-control:hover:not(:disabled, [readonly], :focus-visible, [aria-disabled="true"], [aria-expanded="true"]) {
+.form-control:hover:not(:disabled, [readonly], a,
+button,
+summary,
+[role="button"],
+[role="tab"],
+[role="option"],
+[role="combobox"],
+input,
+select,
+textarea,
+label,
+.auth-logo-row {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible, [aria-disabled="true"], [aria-expanded="true"]) {
   border-color: color-mix(in srgb, var(--control-border) 55%, var(--text-muted));
 }
 
@@ -1481,8 +1513,38 @@ select.form-control {
   font-weight: 700;
 }
 
-.nav-item:focus-visible,
-.workspace-nav a:focus-visible,
+.nav-itema,
+button,
+summary,
+[role="button"],
+[role="tab"],
+[role="option"],
+[role="combobox"],
+input,
+select,
+textarea,
+label,
+.auth-logo-row {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible,
+.workspace-nav aa,
+button,
+summary,
+[role="button"],
+[role="tab"],
+[role="option"],
+[role="combobox"],
+input,
+select,
+textarea,
+label,
+.auth-logo-row {
+  -webkit-tap-highlight-color: transparent;
+}
+
+:focus-visible,
 .workspace-nav-parent:focus-visible {
   outline-offset: -2px;
 }
@@ -2755,6 +2817,7 @@ th {
   padding: 8px 12px;
   border-radius: 10px;
   cursor: pointer;
+  touch-action: manipulation;
 }
 
 .dropdown-list .highlighted,
@@ -3311,10 +3374,15 @@ th {
   }
 
   .auth-wrapper {
-    height: 100dvh;
-    overflow: hidden;
+    grid-template-rows: auto auto auto;
+    align-content: center;
+    align-content: safe center;
+    height: auto;
+    min-height: 100dvh;
+    overflow-x: hidden;
+    overflow-y: auto;
     padding-inline: 16px;
-    padding-bottom: 8px;
+    padding-block: 16px;
   }
 
   .auth-wrapper :is(.auth-header, .auth-landscape-card, .auth-footer) {
@@ -3323,19 +3391,55 @@ th {
   }
 
   .auth-header {
-    flex-wrap: wrap;
-    gap: 8px 16px;
-    padding-block: 8px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 6px;
+    padding-block: 4px 18px;
+  }
+
+  .auth-header .auth-logo-row {
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    text-align: center;
+  }
+
+  .auth-header .auth-logo-row img {
+    width: clamp(68px, 19vw, 84px);
+    max-width: 84px;
+    height: auto;
+    aspect-ratio: 1 / 1;
+  }
+
+  .auth-header .auth-logo-row strong {
+    font-size: clamp(1.65rem, 6.2vw, 1.95rem);
+    font-weight: 800;
+    line-height: 1.08;
+    margin-bottom: 2px;
+  }
+
+  .auth-header .auth-logo-row span {
+    font-size: clamp(0.95rem, 3.2vw, 1.05rem);
+    font-weight: 700;
+    color: var(--text-ink);
+    text-shadow: var(--auth-sub-shadow);
   }
 
   .auth-header>p {
-    text-align: left;
+    text-align: center;
+    font-size: clamp(0.8125rem, 3vw, 0.9rem);
+    font-weight: 600;
+    line-height: 1.3;
+    max-width: 30ch;
   }
 
   .auth-landscape-card {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     grid-template-areas: 'sign-in';
+    align-content: start;
     padding-inline: 0;
   }
 
@@ -3344,8 +3448,9 @@ th {
   }
 
   .auth-form-panel {
+    align-self: start;
     width: 100%;
-    padding: 16px;
+    padding: 14px 16px;
   }
 
   .auth-hint-trigger {
