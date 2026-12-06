@@ -4,25 +4,29 @@ import Script from "next/script";
 import { demoEnabled } from "../server/demo.js";
 import Initialize from "./initialize.js";
 
-export default async function FocuraShell({ workspace, section }) {
-  const oauthTesting = !demoEnabled && !["0", "false", "production"].includes(
+export default async function FocuraShell({ workspace, section, adminLogin = false }) {
+  const oauthTesting = process.env.NODE_ENV !== "production" && !demoEnabled && !["0", "false", "production"].includes(
     String(process.env.FOCURA_OAUTH_TESTING ?? "1").trim().toLowerCase(),
   );
+  const googleConfigured = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
   const studentPreview = workspace === "admin" && section === "pratinjau-siswa";
   const template = await readFile(join(process.cwd(), "index.html"), "utf8");
   const [login, student, monitor, shared] = template.split("<body>")[1].split("</body>")[0]
     .split(/<!-- workspace:(?:student|monitor|shared) -->/);
   return <>
-    <div id="focura" data-demo={demoEnabled || undefined} data-oauth-testing={oauthTesting || undefined} data-workspace={workspace} data-section={section}
-      dangerouslySetInnerHTML={{ __html: login + (studentPreview || !workspace ? student : monitor) + shared }} />
+    <div id="focura" data-demo={demoEnabled || undefined} data-oauth-testing={oauthTesting || undefined}
+      data-google-configured={googleConfigured || undefined} data-admin-login={adminLogin || undefined}
+      data-workspace={workspace} data-section={section}
+      dangerouslySetInnerHTML={{ __html: login + (adminLogin ? "" : studentPreview || !workspace ? student : monitor) + shared }} />
     <div id="workspace-loading" className="workspace-loading" role="status" aria-live="polite">
-      <div className="workspace-loading-card">
-        <img src="/assets/svg/logo-focura.svg" alt="" width="44" height="44" />
-        <span className="loading-spinner" aria-hidden="true"></span>
-        <p>{workspace ? "Memuat ruang kerja…" : "Memuat Focura…"}</p>
+      <div className="workspace-loading-group">
+        <img src="/assets/svg/logo-focura.svg" alt="" width="56" height="56" />
+        <p id="workspace-loading-text">Memuat Focura...</p>
       </div>
+      <span className="loading-spinner" aria-hidden="true"></span>
+      <button id="workspace-loading-reload" type="button" className="btn btn-outline workspace-loading-reload" hidden>Muat ulang</button>
     </div>
-    {(!workspace || studentPreview || section === "siswa" || section === "database") &&
+    {(!adminLogin && (!workspace || studentPreview || section === "siswa" || section === "database")) &&
       <Script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js" strategy="lazyOnload"
         integrity="sha384-gx12pQMMYnabkTgbCHqqrT65RwDnXI/f/dU2H9JUmT0KUeiMF5bf+yroQBmX0Nuk" crossOrigin="anonymous" />}
     <Initialize />

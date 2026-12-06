@@ -21,8 +21,8 @@ Demo memuat SMA Negeri 1 sampai 5 Bandar Lampung. Semua perubahan tersimpan di m
 
 | Peran | Fitur |
 | --- | --- |
-| Admin Central | Melihat jumlah Guru BK dan siswa yang sedang login, mengelola sekolah, kelas, dan akun, serta meninjau pendaftaran Guru BK. Direktori siswa menyediakan filter sekolah dan kelas serta ekspor Excel. |
-| Guru BK | Melihat ringkasan sekolah dan mencari atau memfilter peserta didik. Guru BK dapat memantau angket awal dan hambatan secara terpisah, mengelola materi untuk sekolahnya, mencetak RPL, mengimpor angket, serta mengekspor rekap Excel. |
+| Admin Central | Masuk melalui Google di halaman khusus admin. Melihat jumlah Guru BK dan siswa yang sedang login, mengelola sekolah, kelas, dan akun, meninjau pendaftaran Guru BK, serta membuat password sementara Guru BK. Direktori siswa menyediakan filter sekolah dan kelas serta ekspor Excel. |
+| Guru BK | Masuk dengan NIP dan password. Melihat ringkasan sekolah dan mencari atau memfilter peserta didik, meninjau pendaftaran siswa, membuat password sementara siswa, memantau angket awal dan hambatan secara terpisah, mengelola materi untuk sekolahnya, mencetak RPL, mengimpor angket, serta mengekspor rekap Excel. |
 | Siswa | Membuka materi sekolah, menyimpan pemetaan hambatan, mengelola tugas, menggunakan timer dengan target belajar, mencatat refleksi privat, melihat progres, mengimpor tugas, mengekspor Excel, membuka formulir konsultasi, dan membaca atau mencetak RPL. |
 
 ## Menjalankan dengan Google OAuth dan Google Sheets
@@ -38,15 +38,17 @@ Pasang dependensi dengan `npm ci`. Salin `.env.example` ke `.env.local`, lalu is
 | `GOOGLE_ALLOWLIST_SPREADSHEET_ID` | ID Google Sheets privat untuk daftar izin. Buat tab `Email` dengan header `email` di sel A1. Berikan akses Editor kepada service account agar Focura dapat menambahkan email dari menu Akun. |
 | `GOOGLE_DATA_SPREADSHEET_ID` | ID spreadsheet operasional yang berbeda. Bagikan dengan akses Editor ke service account. |
 | `FOCURA_MASTER_EMAIL` | Email Google Master Admin pertama. Masukkan juga email ini ke tab `Email`. |
-| `FOCURA_OAUTH_TESTING` | Opsional. Bawaan `1` untuk menampilkan panduan tahap uji coba Google OAuth di halaman masuk; ubah ke `0` setelah aplikasi OAuth dipublish ke Production di Google Cloud Console. |
+| `FOCURA_OAUTH_TESTING` | Opsional. Bawaan `1` untuk menampilkan pengingat bahwa aplikasi Google OAuth mungkin masih berstatus Testing di halaman masuk admin; ubah ke `0` setelah aplikasi OAuth dipublish ke Production di Google Cloud Console. |
 
-Jalankan `npm run setup:sheets` sekali untuk menyiapkan tab operasional. Setelah itu, jalankan `npm run dev`, buka [http://localhost:3000](http://localhost:3000), lalu pilih **Masuk dengan Google** menggunakan email Master Admin. Tambahkan sekolah dan kelas dari menu **Sekolah & Kelas**. Jika aplikasi OAuth masih berstatus **Testing**, tambahkan akun pengujian di pengaturan Google OAuth. Saat menyiapkan publish di Google Cloud Console, halaman `/privasi` dapat dipakai sebagai tautan Kebijakan Privasi.
+Jalankan `npm run setup:sheets` sekali untuk menyiapkan tab operasional. Setelah itu, jalankan `npm run dev`. Halaman masuk publik di [http://localhost:3000](http://localhost:3000) hanya menampilkan NIS/NIP dan password. Untuk Admin Central, buka halaman khusus [http://localhost:3000/masuk-admin](http://localhost:3000/masuk-admin) lalu pilih **Masuk dengan Google** menggunakan email Master Admin. Halaman ini tidak ditautkan dari halaman masuk publik. Tambahkan sekolah dan kelas dari menu **Sekolah & Kelas**. Jika aplikasi OAuth masih berstatus **Testing**, tambahkan akun pengujian di pengaturan Google OAuth. Saat menyiapkan publish di Google Cloud Console, halaman `/privasi` dapat dipakai sebagai tautan Kebijakan Privasi.
 
 ### Pendaftaran dan pengelolaan akun
 
-- Admin Central dapat membuka **Akun → Tambah akun** untuk Guru BK dan siswa. Focura menambahkan email ke tab `Email` dan menyimpan profil di tab `Akun` pada spreadsheet operasional.
-- Guru BK dapat memilih **Daftar sebagai Guru BK** dan memverifikasi akun Google. Pendaftaran muncul di menu **Akun** dengan status **Menunggu persetujuan**. Admin memilih sekolah dan menyetujui pendaftaran untuk menambahkan email ke daftar izin dan membuka akses.
-- Gunakan filter **Peran** dan **Status akun** secara bersamaan untuk menemukan akun yang perlu ditinjau, misalnya Guru BK yang menunggu persetujuan.
+- **Siswa** membuat akun dari halaman masuk dengan NIS, sekolah, kelas, dan password. Pendaftaran menunggu persetujuan Guru BK di sekolahnya. Setelah disetujui, siswa masuk dengan NIS dan password.
+- **Guru BK** membuat akun dari halaman masuk dengan NIP, sekolah, dan password. Pendaftaran menunggu persetujuan Admin Central. Setelah disetujui, Guru BK masuk dengan NIP dan password.
+- Admin Central dapat membuka **Akun → Tambah akun** untuk membuat profil Guru BK atau siswa tanpa email. Isian NIS/NIP boleh dikosongkan agar pendaftar mengisinya sendiri saat mendaftar.
+- Guru BK meninjau pendaftaran siswa dari menu **Data Peserta Didik**. Admin Central meninjau pendaftaran Guru BK dari menu **Guru BK**. Tombol **Setujui** membuka akses, sedangkan **Tolak** menghapus pengajuan agar pendaftar dapat mengajukan ulang.
+- **Lupa password siswa** diteruskan ke Guru BK sekolah. **Lupa password Guru BK** diteruskan ke Admin Central. Petugas memilih tombol reset pada daftar akun, lalu menyerahkan password sementara yang hanya ditampilkan sekali. Pengguna wajib membuat password baru saat pertama masuk.
 - Untuk akun Admin Central, tambahkan email ke tab `Email` lalu buat profil dari menu **Akun**. Jika penyimpanan akun terhenti setelah email ditambahkan, muat ulang menu **Akun** dan lanjutkan dari **Buat profil** atau **Tinjau pendaftaran**.
 
 Spreadsheet operasional dikelola aplikasi. Untuk tahap awal, jalankan satu proses Next.js agar perubahan yang bergantung pada data dari Sheets diproses secara berurutan. Deployment dengan beberapa proses memerlukan koordinasi penulisan bersama. Focura memeriksa daftar email, izin akun, dan sesi saat data terlindungi diminta.
@@ -77,6 +79,8 @@ Berikan izin Google Drive langsung ke siswa atau kelompok yang dituju. Focura me
 - `GET /api/bk/summary` menyediakan rekap agregat sekolah. `POST /api/bk/survey` menerima `rows` dan opsi `preview: true`.
 - `GET/POST /api/bk/modules` menampilkan atau menambah modul. `PATCH/DELETE /api/bk/modules/:id` mengubah atau menyembunyikannya di sekolah penugasan. `GET /api/me/modules` menyediakan daftar untuk sekolah siswa.
 - `GET /api/me/learning` tetap menyediakan catatan pemilik akun. `POST /api/me/learning` menangani perubahan tugas, refleksi, dan hambatan, serta aksi timer `startFocus`, `pauseFocus`, `resumeFocus`, `resetFocus`, dan `recordFocus`. Penulisan tetap memerlukan sesi berperan sesuai dan origin aplikasi.
+- `POST /api/public/register` menerima `role`, `identifier`, `fullName`, `schoolId`, `classId` opsional, dan `password`. `POST /api/public/forgot` mencatat permintaan reset tanpa mengungkap apakah NIS/NIP terdaftar.
+- `POST /api/staff/registrations/:id/approve` dan `/reject` meninjau pendaftaran sesuai peran. `POST /api/staff/accounts/:id/reset-password` membuat password sementara dan mencabut sesi akun. `POST /api/me/password` mengganti password sendiri dan tetap tersedia saat pengguna wajib mengganti password.
 - Rekap Guru BK dan Admin Central memakai jumlah refleksi. Akses ke isi konsultasi tetap melalui layanan Google Forms sesuai izin pengelolanya.
 
 ## Verifikasi

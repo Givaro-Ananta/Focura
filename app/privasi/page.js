@@ -14,10 +14,10 @@ export default function PrivacyPage() {
             <span>Ruang Fokus</span>
           </div>
         </div>
-        <a className="btn btn-outline privacy-back" href="/">Kembali ke halaman masuk</a>
+        <a className="btn btn-outline privacy-back" href="/">Kembali</a>
       </header>
       <main className="privacy-card">
-        <h1>Kebijakan Privasi Focura</h1>
+        <h1>Kebijakan Privasi</h1>
         <p className="privacy-lead">
           Ringkasan penggunaan data akun Google dan pelindungan informasi layanan Bimbingan dan Konseling di Focura.
         </p>
