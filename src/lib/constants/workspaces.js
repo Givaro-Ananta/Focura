@@ -1,7 +1,7 @@
 export const WORKSPACES = {
   admin: {
     role: "admin",
-    name: "Admin Central",
+    name: "Admin",
     pages: {
       "": "Ringkasan",
       "guru-bk": "Guru BK",

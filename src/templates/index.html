@@ -4,7 +4,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Focura — Ruang Fokus | Media Interaktif Bimbingan & Konseling SMA</title>
+  <title>Focura - Ruang Fokus</title>
 </head>
 
 <body>
@@ -20,18 +20,26 @@
     <main class="auth-landscape-card" aria-labelledby="login-title">
       <div class="auth-form-panel">
         <p class="auth-eyebrow auth-demo-only">Mode Demo Lokal</p>
-        <span id="admin-badge" class="auth-admin-badge" hidden>
-          <svg class="ui-icon" aria-hidden="true">
-            <use href="/assets/svg/interface.svg#shield-check" />
-          </svg>
-          <span>Admin</span>
-        </span>
+        <div id="admin-topbar" class="auth-admin-topbar" hidden>
+          <span id="admin-badge" class="auth-admin-badge" hidden>
+            <svg class="ui-icon" aria-hidden="true">
+              <use href="/assets/svg/interface.svg#shield-check" />
+            </svg>
+            <span>Admin</span>
+          </span>
+          <a id="admin-back-link" href="/" class="auth-back-icon-link"
+            aria-label="Kembali ke halaman masuk" title="Kembali ke halaman masuk" hidden>
+            <svg class="ui-icon" aria-hidden="true">
+              <use href="/assets/svg/interface.svg#arrow-left" />
+            </svg>
+          </a>
+        </div>
         <h1 id="login-title">Masuk ke Focura</h1>
         <div id="auth-alert" role="alert"></div>
         <div id="auth-status" role="status"></div>
         <label id="demo-account-choice" for="demo-account" class="form-group hidden">Akun demo
           <select id="demo-account" class="form-control">
-            <option value="admin">Admin Central</option>
+            <option value="admin">Admin</option>
             <option value="bk">Guru BK (SMAN 1)</option>
             <option value="student">Siswa (SMAN 1)</option>
             <option value="student-other">Siswa (SMAN 2)</option>
@@ -138,10 +146,9 @@
             <a href="/privasi" class="auth-privacy-link">Kebijakan Privasi</a>
           </div>
         </div>
-        <p id="admin-login-note" class="auth-admin-note hidden">Akses khusus Admin Central. Gunakan akun Google yang
+        <p id="admin-login-note" class="auth-admin-note hidden">Akses khusus Admin. Gunakan akun Google yang
           sudah terdaftar sebagai admin.</p>
         <div id="admin-links-row" class="auth-admin-links" hidden>
-          <a id="admin-back-link" href="/" class="auth-back-link" hidden>← Kembali ke halaman masuk</a>
           <a id="admin-privacy-link" href="/privasi" class="auth-privacy-link" hidden>Kebijakan Privasi</a>
         </div>
         <div class="auth-support auth-demo-only">
@@ -513,7 +520,7 @@
           <h3 class="panel-title">Privasi akun dan spreadsheet</h3>
           <p id="student-account-info" class="panel-description"></p>
           <p class="panel-description">
-            Isi refleksimu hanya dapat dibuka dari ruang pribadimu. Guru BK dan Admin Central bisa melihat jumlah
+            Isi refleksimu hanya dapat dibuka dari ruang pribadimu. Guru BK dan Admin bisa melihat jumlah
             refleksi sebagai indikator kegiatan.
             Ekspor Excel memuat isi catatanmu, jadi simpan berkas di tempat yang aman.
           </p>

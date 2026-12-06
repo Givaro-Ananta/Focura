@@ -1,5 +1,5 @@
-import { getStudentData, loadStudentData, updateStudentData } from "./storage.js";
-import { setFeedback, showToast } from "./ui.js";
+import { getStudentData, loadStudentData, updateStudentData } from "../../services/storage.js";
+import { setFeedback, showToast } from "../../utils/ui.js";
 
 function playCompletionChime() {
   try {

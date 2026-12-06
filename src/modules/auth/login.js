@@ -1,18 +1,18 @@
-import { api, loginUser } from "./auth.js";
-import { syncDropdown } from "./dropdowns.js";
-import { escapeHtml, setFeedback, showDialog } from "./ui.js";
-import { pagePath } from "./workspaces.js";
+import { api, loginUser } from "../../services/auth.js";
+import { syncDropdown } from "../../utils/dropdowns.js";
+import { escapeHtml, setFeedback, showDialog } from "../../utils/ui.js";
+import { pagePath } from "../../lib/constants/workspaces.js";
 
 const LOGIN_ERRORS = {
   InvalidCredentials: "NIS/NIP atau password salah. Periksa kembali isianmu.",
   CredentialsSignin: "NIS/NIP atau password salah. Periksa kembali isianmu.",
   AccountLocked: "Terlalu banyak percobaan. Coba lagi beberapa menit lagi atau minta reset password.",
-  RegistrationPending: "Pendaftaranmu masih menunggu persetujuan. Hubungi Guru BK atau Admin Central.",
-  AccessDisabled: "Akun ini belum aktif atau dinonaktifkan. Hubungi Guru BK atau Admin Central.",
+  RegistrationPending: "Pendaftaranmu masih menunggu persetujuan. Hubungi Guru BK atau Admin.",
+  AccessDisabled: "Akun ini belum aktif atau dinonaktifkan. Hubungi Guru BK atau Admin.",
   PasswordLoginOnly: "Akun siswa dan Guru BK masuk dengan NIS/NIP dan password.",
-  AccessDenied: "Akses ditolak. Pastikan akun Google ini terdaftar sebagai Admin Central.",
-  AccessIncomplete: "Peran atau penugasan akun belum lengkap. Hubungi Admin Central.",
-  RegistrationRejected: "Pendaftaran sebelumnya ditolak. Hubungi Admin Central untuk meninjau kembali akunmu.",
+  AccessDenied: "Akses ditolak. Pastikan akun Google ini terdaftar sebagai Admin.",
+  AccessIncomplete: "Peran atau penugasan akun belum lengkap. Hubungi Admin.",
+  RegistrationRejected: "Pendaftaran sebelumnya ditolak. Hubungi Admin untuk meninjau kembali akunmu.",
   SessionExpired: "Sesi telah berakhir. Masuk kembali untuk melanjutkan.",
   ServiceUnavailable: "Layanan akun sementara tidak tersedia. Silakan coba lagi.",
   OAuthSignin: "Tidak dapat terhubung ke layanan masuk Google. Periksa koneksi internet lalu coba lagi.",
@@ -57,12 +57,12 @@ const roleCopy = {
     invalidLogin: "NIP atau password salah. Periksa lagi, ya.",
     register: "Daftar",
     registerTitle: "Daftar akun Guru BK",
-    registerLead: "Buat akun dengan NIP dan password. Admin Central akan meninjau pendaftaran sebelum akses dibuka.",
+    registerLead: "Buat akun dengan NIP dan password. Admin akan meninjau pendaftaran sebelum akses dibuka.",
     forgotTitle: "Lupa password Guru BK",
-    forgotLead: "Masukkan NIP. Permintaan akan diteruskan ke Admin Central.",
-    forgotHelp: "Hubungi Admin Central untuk mengambil password sementara. Setelah masuk, kamu wajib membuat password baru.",
-    forgotDone: "Permintaan dicatat. Hubungi Admin Central untuk mengambil password sementara.",
-    registered: "Pendaftaran terkirim. Tunggu persetujuan Admin Central, lalu masuk dengan NIP dan password.",
+    forgotLead: "Masukkan NIP. Permintaan akan diteruskan ke Admin.",
+    forgotHelp: "Hubungi Admin untuk mengambil password sementara. Setelah masuk, kamu wajib membuat password baru.",
+    forgotDone: "Permintaan dicatat. Hubungi Admin untuk mengambil password sementara.",
+    registered: "Pendaftaran terkirim. Tunggu persetujuan Admin, lalu masuk dengan NIP dan password.",
   },
 };
 
@@ -96,6 +96,7 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
   const bkRegisterNote = document.getElementById("bk-register-note");
   const title = document.getElementById("login-title");
   const footerNote = document.getElementById("auth-footer-note");
+  const adminTopbar = document.getElementById("admin-topbar");
   const adminBadge = document.getElementById("admin-badge");
   const adminError = document.getElementById("admin-error");
   const adminNote = document.getElementById("admin-login-note");
@@ -129,13 +130,18 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
     setFieldError(adminError, null, "");
   }
 
-  function setPasswordVisible(visible) {
-    password.type = visible ? "text" : "password";
-    if (!passwordToggle) return;
-    passwordToggle.setAttribute("aria-pressed", String(visible));
-    passwordToggle.setAttribute("aria-label", visible ? "Sembunyikan password" : "Tampilkan password");
-    const useEl = passwordToggle.querySelector("use");
-    useEl?.setAttribute("href", `/assets/svg/interface.svg#${visible ? "eye-off" : "eye"}`);
+  function setPasswordVisibility(input, button, visible) {
+    if (!input) return;
+    input.type = visible ? "text" : "password";
+    if (!button) return;
+    button.setAttribute("aria-pressed", String(visible));
+    button.setAttribute("aria-label", visible ? "Sembunyikan password" : "Tampilkan password");
+    button.querySelector("use")?.setAttribute("href", `/assets/svg/interface.svg#${visible ? "eye-off" : "eye"}`);
+  }
+
+  function wirePasswordToggle(input, button) {
+    if (!input || !button) return;
+    button.addEventListener("click", () => setPasswordVisibility(input, button, input.type === "password"));
   }
 
   function destination() {
@@ -192,7 +198,7 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
     setAlert("");
     setStatus("");
     clearFieldErrors();
-    setPasswordVisible(false);
+    setPasswordVisibility(password, passwordToggle, false);
     googleButton.classList.remove("is-loading");
     submit.classList.remove("is-loading");
     form.reset();
@@ -206,6 +212,7 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
       demoIcon?.classList.remove("hidden");
       demoChoice.classList.remove("hidden");
       standard.hidden = true;
+      if (adminTopbar) adminTopbar.hidden = true;
       if (adminBadge) adminBadge.hidden = true;
       if (adminLinksRow) adminLinksRow.hidden = true;
       if (adminBackLink) adminBackLink.hidden = true;
@@ -224,23 +231,26 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
       demoIcon?.classList.add("hidden");
       demoChoice.classList.add("hidden");
       standard.hidden = true;
+      if (adminTopbar) adminTopbar.hidden = false;
       if (adminBadge) adminBadge.hidden = false;
       if (adminLinksRow) adminLinksRow.hidden = false;
       if (adminBackLink) adminBackLink.hidden = false;
       if (adminPrivacyLink) adminPrivacyLink.hidden = false;
       adminNote.hidden = false;
       adminNote.classList.remove("hidden");
+      title.textContent = "Masuk ke Ruang Pusat";
       footerNote.textContent = "";
       googleLabel.textContent = googleConfigured ? "Masuk dengan Google" : "Google OAuth belum tersedia";
       adminNote.textContent = !googleConfigured
         ? "Google OAuth belum dikonfigurasi di server. Hubungi pengelola sistem sebelum mencoba masuk."
         : oauthTesting
-          ? "Akses khusus Admin Central. Jika aplikasi Google OAuth masih berstatus Testing, pastikan email admin terdaftar sebagai penguji."
-          : "Akses khusus Admin Central. Gunakan akun Google yang sudah didaftarkan sebagai admin.";
+          ? "Akses khusus Admin. Jika aplikasi Google OAuth masih berstatus Testing, pastikan email admin terdaftar sebagai penguji."
+          : "Akses khusus Admin. Gunakan akun Google yang sudah didaftarkan sebagai admin.";
     } else {
       googleButton.hidden = true;
       demoChoice.classList.add("hidden");
       standard.hidden = false;
+      if (adminTopbar) adminTopbar.hidden = true;
       if (adminBadge) adminBadge.hidden = true;
       if (adminLinksRow) adminLinksRow.hidden = true;
       if (adminBackLink) adminBackLink.hidden = true;
@@ -300,7 +310,7 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
       return;
     }
     if (!options.schools.length) {
-      setAlert("Belum ada sekolah terdaftar. Hubungi Admin Central sebelum mendaftar.");
+      setAlert("Belum ada sekolah terdaftar. Hubungi Admin sebelum mendaftar.");
       return;
     }
     const dialog = showDialog(root, copy.registerTitle, `
@@ -328,20 +338,32 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
         ${selectedRole === "student" ? `<label data-class-field>Kelas
           <select class="form-control" name="classId">${classOptions([])}</select>
         </label>` : ""}
-        <label>Password
-          <input class="form-control" name="password" type="password" minlength="8" maxlength="128"
-            autocomplete="new-password" required>
-        </label>
-        <label>Ulangi password
-          <input class="form-control" name="confirmPassword" type="password" minlength="8" maxlength="128"
-            autocomplete="new-password" required>
-        </label>
-        <p class="auth-dialog-note">${selectedRole === "student"
-        ? "Guru BK di sekolahmu akan meninjau pendaftaran. Kamu bisa masuk setelah akun disetujui."
-        : "Admin Central akan meninjau pendaftaran. Kamu bisa masuk setelah akun disetujui."}</p>
+        <div class="workspace-field">
+          <label for="register-password">Password</label>
+          <div class="auth-password-wrap">
+            <input id="register-password" class="form-control" name="password" type="password" minlength="8" maxlength="128"
+              autocomplete="new-password" required>
+            <button type="button" class="auth-password-toggle" aria-label="Tampilkan password" aria-pressed="false">
+              <svg class="ui-icon" aria-hidden="true"><use href="/assets/svg/interface.svg#eye" /></svg>
+            </button>
+          </div>
+        </div>
+        <div class="workspace-field">
+          <label for="register-confirm-password">Ulangi password</label>
+          <div class="auth-password-wrap">
+            <input id="register-confirm-password" class="form-control" name="confirmPassword" type="password" minlength="8" maxlength="128"
+              autocomplete="new-password" required>
+            <button type="button" class="auth-password-toggle" aria-label="Tampilkan password" aria-pressed="false">
+              <svg class="ui-icon" aria-hidden="true"><use href="/assets/svg/interface.svg#eye" /></svg>
+            </button>
+          </div>
+        </div>
         <div class="workspace-actions"><button type="submit" class="btn btn-primary">Kirim</button></div>
       </form>`);
     const registerForm = dialog.querySelector("form");
+    registerForm.querySelectorAll(".auth-password-wrap").forEach((wrap) => {
+      wirePasswordToggle(wrap.querySelector("input"), wrap.querySelector(".auth-password-toggle"));
+    });
     const feedback = dialog.querySelector(".workspace-feedback");
     const schoolSelect = registerForm.elements.schoolId;
     const classField = registerForm.querySelector("[data-class-field]");
@@ -455,7 +477,7 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
   }
   registerButton.addEventListener("click", () => openRegistration());
   forgotButton.addEventListener("click", () => openForgot());
-  passwordToggle?.addEventListener("click", () => setPasswordVisible(password.type === "password"));
+  wirePasswordToggle(password, passwordToggle);
   identifier.addEventListener("input", () => {
     if (hasCredentialError) clearFieldErrors();
     else setFieldError(identifierError, identifier, "");
@@ -466,7 +488,7 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
   });
 
   if (!demo && !adminLogin) {
-    // Ketuk logo lima kali dengan jeda maksimal 2 detik untuk membuka halaman khusus Admin Central.
+    // Ketuk logo lima kali dengan jeda maksimal 2 detik untuk membuka halaman khusus Admin.
     const logo = document.querySelector(".auth-logo-row");
     let tapCount = 0;
     let lastTapAt = 0;

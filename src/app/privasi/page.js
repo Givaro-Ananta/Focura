@@ -1,5 +1,5 @@
 export const metadata = {
-  title: "Kebijakan Privasi — Focura",
+  title: "Kebijakan Privasi | Focura",
   description: "Informasi penggunaan data akun Google dan kerahasiaan data belajar di Focura.",
 };
 
@@ -43,7 +43,7 @@ export default function PrivacyPage() {
         <section className="privacy-section">
           <h2>3. Kerahasiaan &amp; Pembatasan Peran</h2>
           <p>
-            Refleksi belajar siswa bersifat privat bagi pemilik akun. Guru BK dan Admin Central hanya melihat ringkasan
+            Refleksi belajar siswa bersifat privat bagi pemilik akun. Guru BK dan Admin hanya melihat ringkasan
             progres sesuai kewenangan dan penugasan sekolah. Pengelolaan data berpedoman pada prinsip pelindungan data pribadi (UU No. 27
             Tahun 2022).
           </p>
@@ -60,7 +60,7 @@ export default function PrivacyPage() {
         <section className="privacy-section">
           <h2>5. Pembaruan Data atau Pencabutan Akses</h2>
           <p>
-            Pengguna dapat menghubungi Guru BK atau Admin Central sekolah untuk memperbarui profil akun, menonaktifkan
+            Pengguna dapat menghubungi Guru BK atau Admin sekolah untuk memperbarui profil akun, menonaktifkan
             akses, atau meminta penghapusan catatan belajar sesuai kebijakan sekolah.
           </p>
         </section>

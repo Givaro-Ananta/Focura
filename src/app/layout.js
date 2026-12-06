@@ -1,7 +1,7 @@
-import "../css/style.css";
+import "../styles/style.css";
 
 export const metadata = {
-  title: "Focura — Ruang Fokus | Media Interaktif Bimbingan & Konseling SMA",
+  title: "Focura - Ruang Fokus",
   description: "Ruang belajar dan layanan bimbingan konseling Focura.",
   icons: { icon: "/assets/svg/logo-focura.svg" },
 };

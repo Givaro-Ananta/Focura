@@ -1,5 +1,5 @@
-import { api, logoutUser } from "./auth.js";
-import { escapeHtml, setFeedback, showToast } from "./ui.js";
+import { api, logoutUser } from "../../services/auth.js";
+import { escapeHtml, setFeedback, showToast } from "../../utils/ui.js";
 
 export function openChangePasswordDialog({ required = false, name = "", onSuccess } = {}) {
   const host = document.getElementById("focura") || document.body;

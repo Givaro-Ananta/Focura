@@ -1,8 +1,8 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { createDemoStore, demoProfile } from "../server/demo.js";
-import { createFocura, hashPassword, SESSION_AGE } from "../server/focura.js";
+import { createDemoStore, demoProfile } from "../src/server/demo.js";
+import { createFocura, hashPassword, SESSION_AGE } from "../src/server/focura.js";
 
 const profile = (account) => ({ email: account.email, email_verified: true, sub: "google-" + account.id });
 const PASSWORD = "Password123";

@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { exportAdminRecapWorkbook, exportStudentWorkbook, exportSurveyTemplate, importStudentWorkbook, importSurveyWorkbook } from "../js/excel-sync.js";
+import { exportAdminRecapWorkbook, exportStudentWorkbook, exportSurveyTemplate, importStudentWorkbook, importSurveyWorkbook } from "../src/utils/excel-sync.js";
 
 test("Excel and CSV readers validate headers and preserve physical row numbers", async () => {
   const table = {

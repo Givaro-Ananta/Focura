@@ -1,4 +1,4 @@
-import { setupSheets } from "../server/sheets.js";
+import { setupSheets } from "../src/server/sheets.js";
 
 try {
   await setupSheets();

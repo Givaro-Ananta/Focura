@@ -4,18 +4,18 @@
  * Materi belajar, Konsultasi Google Form, RPL Klasikal, dan Ruang Admin Guru BK.
  */
 
-import { APP_CONFIG } from "./config.js";
-import { getActiveSession, logoutUser } from "./auth.js";
-import { getStudentData, loadStudentData, loadStudentModules, updateStudentData, useStudentPreview } from "./storage.js";
-import { exportStudentWorkbook, importReportText, importStudentWorkbook } from "./excel-sync.js";
-import { syncDropdown } from "./dropdowns.js";
+import { APP_CONFIG } from "../../lib/constants/config.js";
+import { getActiveSession, logoutUser } from "../../services/auth.js";
+import { getStudentData, loadStudentData, loadStudentModules, updateStudentData, useStudentPreview } from "../../services/storage.js";
+import { exportStudentWorkbook, importReportText, importStudentWorkbook } from "../../utils/excel-sync.js";
+import { syncDropdown } from "../../utils/dropdowns.js";
 import { setupFocusTimer } from "./focus-timer.js";
-import { JAKARTA } from "./learning-rules.js";
-import { setupLogin } from "./login.js";
-import { setupMonitor } from "./monitor.js";
-import { openChangePasswordDialog } from "./password.js";
-import { confirmDialog, emptyState, escapeHtml, openModuleModal, setFeedback, setupMobileMenu, showToast } from "./ui.js";
-import { pagePath, WORKSPACES } from "./workspaces.js";
+import { JAKARTA } from "../../lib/constants/learning-rules.js";
+import { setupLogin } from "../auth/login.js";
+import { setupMonitor } from "../staff/monitor.js";
+import { openChangePasswordDialog } from "../auth/password.js";
+import { confirmDialog, emptyState, escapeHtml, openModuleModal, setFeedback, setupMobileMenu, showToast } from "../../utils/ui.js";
+import { pagePath, WORKSPACES } from "../../lib/constants/workspaces.js";
 
 export async function initializeApp() {
   const root = document.getElementById("focura");
@@ -125,14 +125,14 @@ function renderStudentDashboard(user, preview) {
   document.getElementById("student-greeting").textContent = preview ? "Pratinjau Ruang Siswa" : `Halo, ${user.fullName}!`;
   const metaEl = document.getElementById("student-meta");
   if (preview) {
-    metaEl.textContent = "Aktivitas di halaman ini disimpan sebagai data uji milik Admin Central.";
+    metaEl.textContent = "Aktivitas di halaman ini disimpan sebagai data uji milik Admin.";
   } else {
     metaEl.innerHTML = `<span class="meta-inline"><span>NIS ${escapeHtml(user.nis || "-")}</span><span>${escapeHtml(user.kelas)}</span></span>`;
   }
   document.getElementById("student-preview-exit").hidden = !preview;
   const accountLabel = user.role === "student"
     ? (user.nis ? `NIS ${escapeHtml(user.nis)}` : "NIS belum diisi")
-    : escapeHtml(user.email || "Admin Central");
+    : escapeHtml(user.email || "Admin");
   document.getElementById("student-account-info").innerHTML =
     `<span class="meta-inline"><span>${accountLabel}</span><span>${escapeHtml(user.kelas)}</span><span>Ruang pribadi aktif</span></span>`;
 

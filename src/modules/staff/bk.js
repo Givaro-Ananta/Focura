@@ -1,7 +1,7 @@
-import { APP_CONFIG } from "./config.js";
-import { exportAdminRecapWorkbook, exportSurveyTemplate, importReportText, importSurveyWorkbook } from "./excel-sync.js";
-import { SURVEY_ITEMS } from "./learning-rules.js";
-import { confirmDialog, emptyState, escapeHtml as esc, openModuleModal, setFeedback, showDialog, showToast } from "./ui.js";
+import { APP_CONFIG } from "../../lib/constants/config.js";
+import { exportAdminRecapWorkbook, exportSurveyTemplate, importReportText, importSurveyWorkbook } from "../../utils/excel-sync.js";
+import { SURVEY_ITEMS } from "../../lib/constants/learning-rules.js";
+import { confirmDialog, emptyState, escapeHtml as esc, openModuleModal, setFeedback, showDialog, showToast } from "../../utils/ui.js";
 
 const totalsList = (items) => `<dl class="workspace-stats">${items.map(([label, total]) =>
   `<div><dt>${esc(label)}</dt><dd>${esc(total)}</dd></div>`).join("")}</dl>`;

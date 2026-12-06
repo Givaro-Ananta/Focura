@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import { WORKSPACES } from "../../../js/workspaces.js";
+import { WORKSPACES } from "../../../lib/constants/workspaces.js";
 import FocuraShell from "../../shell.js";
 
 async function getPage(params) {

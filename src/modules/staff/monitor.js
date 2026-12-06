@@ -1,12 +1,12 @@
-import { api } from "./auth.js";
+import { api } from "../../services/auth.js";
 import { setupBkPage } from "./bk.js";
-import { exportAdminRecapWorkbook } from "./excel-sync.js";
-import { APP_CONFIG } from "./config.js";
-import { JAKARTA } from "./learning-rules.js";
-import { confirmDialog, emptyState, escapeHtml, setFeedback, setupMobileMenu, showDialog, showToast } from "./ui.js";
-import { pagePath, WORKSPACES } from "./workspaces.js";
+import { exportAdminRecapWorkbook } from "../../utils/excel-sync.js";
+import { APP_CONFIG } from "../../lib/constants/config.js";
+import { JAKARTA } from "../../lib/constants/learning-rules.js";
+import { confirmDialog, emptyState, escapeHtml, setFeedback, setupMobileMenu, showDialog, showToast } from "../../utils/ui.js";
+import { pagePath, WORKSPACES } from "../../lib/constants/workspaces.js";
 
-const roles = { admin: "Admin Central", bk: "Guru BK", student: "Siswa" };
+const roles = { admin: "Admin", bk: "Guru BK", student: "Siswa" };
 const accountStatuses = {
   pending: "Menunggu persetujuan",
   rejected: "Pendaftaran ditolak",

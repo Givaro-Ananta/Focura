@@ -1,8 +1,8 @@
 import FocuraShell from "../shell.js";
 
 export const metadata = {
-  title: "Akses Admin Central | Focura",
-  description: "Halaman masuk khusus Admin Central Focura.",
+  title: "Akses Admin | Focura",
+  description: "Halaman masuk khusus Admin Focura.",
   robots: { index: false, follow: false },
 };
 

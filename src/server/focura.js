@@ -1,7 +1,7 @@
 import { randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
-import { APP_CONFIG } from "../js/config.js";
-import { driveLinks, JAKARTA, PRIORITIES, rplActivityCount, SURVEY_ITEMS } from "../js/learning-rules.js";
+import { APP_CONFIG } from "../lib/constants/config.js";
+import { driveLinks, JAKARTA, PRIORITIES, rplActivityCount, SURVEY_ITEMS } from "../lib/constants/learning-rules.js";
 
 export const SESSION_AGE = 8 * 60 * 60;
 const ROLES = ["admin", "bk", "student"];

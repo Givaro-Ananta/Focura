@@ -10,7 +10,7 @@ export default async function FocuraShell({ workspace, section, adminLogin = fal
   );
   const googleConfigured = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
   const studentPreview = workspace === "admin" && section === "pratinjau-siswa";
-  const template = await readFile(join(process.cwd(), "index.html"), "utf8");
+  const template = await readFile(join(process.cwd(), "src", "templates", "index.html"), "utf8");
   const [login, student, monitor, shared] = template.split("<body>")[1].split("</body>")[0]
     .split(/<!-- workspace:(?:student|monitor|shared) -->/);
   return <>
