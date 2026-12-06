@@ -1,4 +1,5 @@
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
+import { promisify } from "node:util";
 import { APP_CONFIG } from "../js/config.js";
 import { driveLinks, JAKARTA, PRIORITIES, rplActivityCount, SURVEY_ITEMS } from "../js/learning-rules.js";
 
@@ -8,6 +9,27 @@ const BARRIERS = APP_CONFIG.barriersList.map(({ id }) => id);
 const dayKey = new Intl.DateTimeFormat("sv-SE", { timeZone: JAKARTA });
 const errorKind = Symbol.for("focura.requestError");
 const schoolRole = (role) => role === "bk" || role === "student";
+const scryptAsync = promisify(scrypt);
+const MAX_ATTEMPTS = 5;
+const LOCK_MS = 15 * 60_000;
+const IDENTIFIER = /^[A-Za-z0-9._-]{3,30}$/;
+const TEMP_ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789";
+const identifierField = { student: "nis", bk: "nip" };
+let decoyHash;
+
+export async function hashPassword(password) {
+  const salt = randomBytes(16);
+  const key = await scryptAsync(password, salt, 64);
+  return `s1$${salt.toString("base64")}$${key.toString("base64")}`;
+}
+
+async function verifyPassword(password, stored) {
+  const [version, salt, key] = String(stored).split("$");
+  if (version !== "s1" || !salt || !key) return false;
+  const expected = Buffer.from(key, "base64");
+  const actual = await scryptAsync(password, Buffer.from(salt, "base64"), expected.length);
+  return timingSafeEqual(actual, expected);
+}
 
 export class AppError extends Error {
   constructor(status, message, code) {
@@ -50,8 +72,25 @@ function googleEmail(profile) {
   return email;
 }
 
-function publicAccount({ id, fullName, email, role, schoolId, classId, nis, enabled, lastLoginAt, registrationPending, registrationRejected }) {
-  return { id, fullName, email, role, schoolId, classId, nis, enabled, lastLoginAt, registrationPending, registrationRejected };
+function publicAccount({ id, fullName, email, role, schoolId, classId, nis, nip, enabled, lastLoginAt, registrationPending, registrationRejected, mustChangePassword, resetRequestedAt, passwordHash }) {
+  return { id, fullName, email, role, schoolId, classId, nis, nip, enabled, lastLoginAt, registrationPending, registrationRejected,
+    mustChangePassword: mustChangePassword === true, resetRequestedAt, hasPassword: Boolean(passwordHash) };
+}
+
+function identifierValue(value) {
+  const code = typeof value === "string" ? value.trim() : "";
+  requireValue(IDENTIFIER.test(code), "NIS/NIP harus 3–30 karakter berupa huruf, angka, titik, garis bawah, atau tanda hubung.");
+  return code;
+}
+
+function passwordValue(value) {
+  requireValue(typeof value === "string" && value.length >= 8 && value.length <= 128, "Password harus 8–128 karakter.");
+  return value;
+}
+
+function sameIdentifier(entry, role, code) {
+  const field = identifierField[role];
+  return entry.role === role && typeof entry[field] === "string" && entry[field].toLowerCase() === code.toLowerCase();
 }
 
 function checkTeacherRegistration(account) {
@@ -216,7 +255,7 @@ function updateTimer(input, own, time, create, owner) {
   }
 }
 
-export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
+export function createFocura(store, { masterEmail = "", now = Date.now, demo = false } = {}) {
   let pendingWrite = Promise.resolve();
   const master = emailAddress(masterEmail);
 
@@ -233,8 +272,9 @@ export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
     const linked = Akun.find((entry) => entry.googleSub === profile.sub);
     requireValue(!linked || linked.id === account?.id, "Hubungi Master Admin untuk memperbarui email akun.", 403);
     requireValue(!account?.googleSub || account.googleSub === profile.sub, "Akses akun tidak tersedia.", 403);
+    requireValue(!account || account.role === "admin" || demo, "Akun ini masuk dengan NIS/NIP dan password.", 403, "PasswordLoginOnly");
     checkTeacherRegistration(account);
-    requireValue(!account?.registrationPending, "Pendaftaran Guru BK menunggu persetujuan Admin Central.", 409);
+    requireValue(!account?.registrationPending, "Pendaftaran menunggu persetujuan.", 409);
     requireValue(allowed.has(email), "Email belum diizinkan Master Admin.", 403);
     if (!account && email === master) {
       return { id: randomUUID(), email, role: "admin", enabled: true, fullName: profile.name || email };
@@ -245,12 +285,12 @@ export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
   }
 
   async function context(sessionId) {
-    requireValue(sessionId, "Silakan masuk dengan Google.", 401);
+    requireValue(sessionId, "Silakan masuk.", 401);
     const [emails, { Akun, Sesi }] = await Promise.all([store.emails(), store.read("Akun", "Sesi")]);
     const session = Sesi.find((entry) => entry.id === sessionId);
     const actor = session && Akun.find((account) => account.id === session.accountId);
     requireValue(actor?.enabled && ROLES.includes(actor.role) && !actor.registrationPending && !actor.registrationRejected && (!schoolRole(actor.role) || actor.schoolId) &&
-      emails.has(actor.email) && liveSession(session, now()), "Sesi sudah berakhir atau akses akun dinonaktifkan.", 401);
+      (actor.role !== "admin" || emails.has(actor.email)) && liveSession(session, now()), "Sesi sudah berakhir atau akses akun dinonaktifkan.", 401);
     return { actor: publicAccount(actor), emails, accounts: Akun, sessions: Sesi };
   }
 
@@ -307,7 +347,10 @@ export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
     const names = new Map(Sekolah.map(({ id, name }) => [id, name]));
     const classesList = Kelas.filter((entry) => !scope || entry.schoolId === scope).map(({ id, name, schoolId }) => ({ id, name, schoolId }));
     const classes = new Map(classesList.map(({ id, name }) => [id, name]));
-    const isActive = (entry) => entry.enabled && emails.has(entry.email) && active.has(entry.id);
+    const isActive = (entry) => entry.enabled && active.has(entry.id);
+    const pendingFor = (role) => accounts.filter((entry) => entry.registrationPending && entry.role === role &&
+      (!scope || entry.schoolId === scope)).map((entry) => ({ ...publicAccount(entry), school: names.get(entry.schoolId),
+      kelas: classes.get(entry.classId) || "Belum Memiliki Kelas" }));
     const schoolsList = schools.map(({ id, name }) => ({ id, name }));
     function statistics() {
       return schoolsList.map(({ id, name }) => {
@@ -321,16 +364,16 @@ export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
 
     const learningByOwner = Map.groupBy(Belajar, (entry) => entry.owner);
     const rows = members.filter((entry) => entry.role === "student" ? includeStudents : includeTeachers).map((entry) => {
-      const { id, fullName, email, schoolId, classId, nis, lastLoginAt } = entry;
-      const profile = { ...(central ? publicAccount(entry) : { id, fullName, email, schoolId, classId, nis, lastLoginAt, role: entry.role }),
+      const { id, fullName, email, schoolId, classId, nis, nip, lastLoginAt, resetRequestedAt } = entry;
+      const profile = { ...(central ? publicAccount(entry) : { id, fullName, email, schoolId, classId, nis, nip, lastLoginAt, resetRequestedAt, role: entry.role }),
         school: names.get(schoolId), kelas: classes.get(classId) || "Belum Memiliki Kelas", active: isActive(entry) };
       if (entry.role !== "student") return profile;
       return { ...profile, ...studySummary(learningByOwner.get(entry.id) || []) };
     });
     const teachers = rows.filter((row) => row.role === "bk");
     const students = rows.filter((row) => row.role === "student");
-    if (page === "guru-bk") return { teachers, schools: schoolsList };
-    if (page === "siswa") return { students, schools: schoolsList, classes: classesList };
+    if (page === "guru-bk") return { teachers, schools: schoolsList, registrations: pendingFor("bk") };
+    if (page === "siswa") return { students, schools: schoolsList, classes: classesList, registrations: pendingFor("student") };
     const result = { students, schools: schoolsList };
     if (central) Object.assign(result, {
       teachers,
@@ -354,7 +397,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
       const { Sekolah, Belajar, Angket } = await store.read("Sekolah", "Belajar", "Angket");
       const school = Sekolah.find(({ id }) => id === schoolId);
       requireValue(school, "Sekolah tidak ditemukan.", 404);
-      const ids = new Set(access.accounts.filter((account) => account.role === "student" && account.schoolId === schoolId).map(({ id }) => id));
+      const ids = new Set(access.accounts.filter((account) => account.role === "student" && account.schoolId === schoolId && !account.registrationPending).map(({ id }) => id));
       const learning = Map.groupBy(Belajar.filter(({ owner }) => ids.has(owner)), ({ owner }) => owner);
       const totals = { students: ids.size, activeLearners: 0, rplAchieved: 0, doneTasks: 0, focusCount: 0, reflectionCount: 0 };
       const barriers = Object.fromEntries(BARRIERS.map((id) => [id, 0]));
@@ -444,39 +487,166 @@ export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
       return { schools, accounts, pendingEmails, protectedEmails };
     },
 
-    registerTeacher(profile) {
+    async registrationOptions() {
+      const { Sekolah, Kelas } = await store.read("Sekolah", "Kelas");
+      return { schools: Sekolah.map(({ id, name }) => ({ id, name,
+        classes: Kelas.filter((entry) => entry.schoolId === id).map((entry) => ({ id: entry.id, name: entry.name })) })) };
+    },
+
+    register(input) {
       return serialize(async () => {
-        const email = googleEmail(profile);
-        requireValue(email !== master, "Email Master Admin tidak dapat digunakan untuk pendaftaran Guru BK.", 403);
-        const { Akun } = await store.read("Akun");
-        const account = Akun.find((entry) => entry.email === email);
-        const rejected = account?.role === "bk" && account.enabled === false && account.registrationRejected === true;
-        requireValue(!Akun.some((entry) => entry.googleSub === profile.sub && entry.email !== email) &&
-          (rejected || !account?.googleSub || account.googleSub === profile.sub), "Akses akun tidak tersedia.", 403);
-        if (account && !rejected) {
-          checkTeacherRegistration(account);
-          return account.registrationPending === true;
+        requireValue(input && typeof input === "object", "Data pendaftaran tidak valid.");
+        const { role } = input;
+        requireValue(role === "student" || role === "bk", "Pilih peran siswa atau Guru BK.");
+        const label = role === "student" ? "NIS" : "NIP";
+        const code = identifierValue(input.identifier);
+        const fullName = text(input.fullName, 120);
+        passwordValue(input.password);
+        const { Akun, Sekolah, Kelas } = await store.read("Akun", "Sekolah", "Kelas");
+        requireValue(typeof input.schoolId === "string" && Sekolah.some(({ id }) => id === input.schoolId), "Pilih sekolah yang valid.");
+        let classId = null;
+        if (role === "student" && input.classId) {
+          requireValue(Kelas.some((entry) => entry.id === input.classId && entry.schoolId === input.schoolId), "Pilih kelas yang valid.");
+          classId = input.classId;
         }
-        const name = typeof profile.name === "string" ? profile.name.trim() : "";
-        const fullName = (name || email).slice(0, 120);
-        const changes = [["Akun", { id: randomUUID(), email, fullName, role: "bk", googleSub: profile.sub,
-          schoolId: null, enabled: false, registrationPending: true }]];
-        if (rejected) changes.unshift(["Akun", account, "delete"]);
-        await store.write(changes);
-        return true;
+        const existing = Akun.find((entry) => sameIdentifier(entry, role, code));
+        if (existing) {
+          requireValue(!existing.passwordHash && !existing.registrationPending,
+            `${label} sudah terdaftar. Silakan masuk, atau gunakan Lupa password jika perlu.`, 409);
+          requireValue(existing.enabled !== false && !existing.registrationRejected,
+            "Akun ini dinonaktifkan. Hubungi Guru BK atau Admin Central.", 403);
+          requireValue(!existing.schoolId || existing.schoolId === input.schoolId,
+            `${label} ini sudah terdata di sekolah lain. Hubungi Guru BK atau Admin Central.`, 409);
+          await store.write([["Akun", { ...existing, schoolId: input.schoolId, passwordHash: await hashPassword(input.password),
+            mustChangePassword: false, registrationPending: true, claimed: true }]]);
+          return;
+        }
+        await store.write([["Akun", { id: randomUUID(), role, [identifierField[role]]: code, fullName, schoolId: input.schoolId,
+          classId, enabled: false, registrationPending: true, passwordHash: await hashPassword(input.password),
+          mustChangePassword: false }]]);
       });
     },
 
-    rejectTeacherRegistration(access, id) {
-      allow(access, "admin");
+    requestPasswordReset(input) {
+      return serialize(async () => {
+        const role = input?.role;
+        const code = typeof input?.identifier === "string" ? input.identifier.trim() : "";
+        if ((role !== "student" && role !== "bk") || !IDENTIFIER.test(code)) return;
+        const { Akun } = await store.read("Akun");
+        const account = Akun.find((entry) => sameIdentifier(entry, role, code));
+        if (account?.passwordHash && account.enabled && !account.registrationPending) {
+          await store.write([["Akun", { ...account, resetRequestedAt: now() }]]);
+        }
+      });
+    },
+
+    reviewRegistration(access, id, approve) {
+      allow(access, "admin", "bk");
       return serialize(async () => {
         const { Akun } = await store.read("Akun");
         const account = Akun.find((entry) => entry.id === id);
         if (!account) return;
-        requireValue(account.role === "bk", "Pendaftaran Guru BK tidak ditemukan.", 404);
-        requireValue(account.enabled === false && (account.registrationPending || account.registrationRejected),
-          "Pendaftaran ini sudah diputuskan.", 409);
-        await store.write([["Akun", account, "delete"]]);
+        requireValue(account.role === "student" || account.role === "bk", "Pendaftaran tidak ditemukan.", 404);
+        if (access.actor.role === "bk") {
+          requireValue(account.role === "student" && account.schoolId === access.actor.schoolId,
+            "Pendaftaran berada di luar penugasan Guru BK.", 403);
+        }
+        requireValue(account.registrationPending, "Pendaftaran ini sudah diputuskan.", 409);
+        const { passwordHash, claimed, ...rest } = account;
+        if (approve === true) {
+          requireValue(account.schoolId, "Pendaftaran belum memiliki sekolah.", 409);
+          await store.write([["Akun", { ...rest, passwordHash, registrationPending: false, enabled: true }]]);
+          return;
+        }
+        // Akun yang sudah ada sebelumnya hanya kehilangan password baru; pendaftaran murni dihapus.
+        await store.write(claimed ? [["Akun", { ...rest, registrationPending: false }]] : [["Akun", account, "delete"]]);
+      });
+    },
+
+    resetPassword(access, id) {
+      allow(access, "admin", "bk");
+      return serialize(async () => {
+        const { Akun, Sesi } = await store.read("Akun", "Sesi");
+        const account = Akun.find((entry) => entry.id === id);
+        requireValue(account && (account.role === "student" || account.role === "bk"), "Akun tidak ditemukan.", 404);
+        if (access.actor.role === "bk") {
+          requireValue(account.role === "student" && account.schoolId === access.actor.schoolId,
+            "Akun berada di luar penugasan Guru BK.", 403);
+        }
+        requireValue(account.enabled && !account.registrationPending,
+          "Setujui atau aktifkan akun ini sebelum mengatur ulang password.", 409);
+        const temporaryPassword = Array.from({ length: 10 }, () => TEMP_ALPHABET[randomInt(TEMP_ALPHABET.length)]).join("");
+        const { resetRequestedAt, ...rest } = account;
+        await store.write([["Akun", { ...rest, passwordHash: await hashPassword(temporaryPassword),
+          mustChangePassword: true, failedAttempts: 0, lockedUntil: 0 }], ...revoke(Sesi, id)]);
+        return { temporaryPassword };
+      });
+    },
+
+    updateStudent(access, id, input, requestedSchoolId) {
+      const schoolId = bkSchoolId(access, requestedSchoolId);
+      return serialize(async () => {
+        await verifyAdminSchool(access, schoolId);
+        const { Akun, Kelas } = await store.read("Akun", "Kelas");
+        const student = Akun.find((entry) => entry.id === id && entry.role === "student");
+        requireValue(student && student.schoolId === schoolId, "Siswa tidak ditemukan.", 404);
+        let { nis, classId = null } = student;
+        if (input.nis !== undefined) {
+          nis = identifierValue(input.nis);
+          requireValue(!Akun.some((entry) => entry.id !== id && sameIdentifier(entry, "student", nis)), "NIS sudah digunakan.", 409);
+        }
+        if (input.classId !== undefined) {
+          requireValue(!input.classId || Kelas.some((entry) => entry.id === input.classId && entry.schoolId === schoolId),
+            "Kelas harus berada di sekolah siswa.");
+          classId = input.classId || null;
+        }
+        await store.write([["Akun", { ...student, nis, classId }]]);
+      });
+    },
+
+    changePassword(access, input) {
+      allow(access, "student", "bk");
+      return serialize(async () => {
+        const { Akun } = await store.read("Akun");
+        const account = Akun.find((entry) => entry.id === access.actor.id);
+        requireValue(account, "Akun tidak ditemukan.", 404);
+        passwordValue(input?.newPassword);
+        requireValue(typeof input.currentPassword === "string" && account.passwordHash &&
+          await verifyPassword(input.currentPassword, account.passwordHash), "Password saat ini salah.", 403);
+        requireValue(input.newPassword !== input.currentPassword, "Password baru harus berbeda dari password saat ini.");
+        await store.write([["Akun", { ...account, passwordHash: await hashPassword(input.newPassword), mustChangePassword: false }]]);
+      });
+    },
+
+    startPasswordSession(role, identifier, password) {
+      return serialize(async () => {
+        const invalid = () => new AppError(401, "NIS/NIP atau password salah.", "InvalidCredentials");
+        const code = typeof identifier === "string" ? identifier.trim() : "";
+        if ((role !== "student" && role !== "bk") || !IDENTIFIER.test(code) ||
+          typeof password !== "string" || !password || password.length > 128) throw invalid();
+        const { Akun } = await store.read("Akun");
+        const account = Akun.find((entry) => sameIdentifier(entry, role, code));
+        const time = now();
+        decoyHash ??= hashPassword(randomUUID());
+        const matches = await verifyPassword(password, account?.passwordHash ?? await decoyHash);
+        if (account?.lockedUntil > time) {
+          throw new AppError(429, "Terlalu banyak percobaan. Coba lagi nanti atau minta reset password.", "AccountLocked");
+        }
+        if (!account?.passwordHash || !matches) {
+          if (account?.passwordHash) {
+            const attempts = (account.failedAttempts || 0) + 1;
+            const locked = attempts >= MAX_ATTEMPTS;
+            await store.write([["Akun", { ...account, failedAttempts: locked ? 0 : attempts, lockedUntil: locked ? time + LOCK_MS : 0 }]]);
+          }
+          throw invalid();
+        }
+        requireValue(!account.registrationPending, "Pendaftaranmu menunggu persetujuan.", 409, "RegistrationPending");
+        requireValue(account.enabled && !account.registrationRejected && account.schoolId,
+          "Akses akun tidak tersedia. Hubungi Guru BK atau Admin Central.", 403, "AccessDisabled");
+        const session = { id: randomUUID(), accountId: account.id, startedAt: time, expiresAt: time + SESSION_AGE * 1000 };
+        const { resetRequestedAt, ...current } = account;
+        await store.write([["Akun", { ...current, failedAttempts: 0, lockedUntil: 0, lastLoginAt: time }], ["Sesi", session]]);
+        return session.id;
       });
     },
 
@@ -489,9 +659,9 @@ export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
         if (id && !account) return;
         requireValue(id || !account, "Email sudah memiliki profil akun. Muat ulang daftar akun.", 409);
         const email = account?.email ?? emailWithoutProfile;
-        requireValue(validEmail(email), "Email tidak valid.");
-        requireValue(!protectedAccountEmails(access).includes(email), "Akun sendiri dan akun Master Admin dilindungi.", 403);
-        await store.removeEmail(email);
+        requireValue(account ? !email || validEmail(email) : validEmail(email), "Email tidak valid.");
+        requireValue(!protectedAccountEmails(access).includes(email) && account?.id !== access.actor.id, "Akun sendiri dan akun Master Admin dilindungi.", 403);
+        if (email) await store.removeEmail(email);
         if (!account) return;
         await store.write([["Akun", account, "delete"], ...revoke(Sesi, id)]);
       });
@@ -554,28 +724,35 @@ export function createFocura(store, { masterEmail = "", now = Date.now } = {}) {
         requireValue(!previous?.registrationRejected || (input.approveRejected === true && input.enabled === true),
           "Pendaftaran sudah ditolak. Buka kembali profil untuk meninjaunya.", 409);
         const registration = previous?.registrationPending || previous?.registrationRejected;
-        const email = previous?.email || emailAddress(input.email);
-        requireValue(validEmail(email), "Masukkan alamat email Google yang valid.");
-        requireValue(previous || email !== master, "Akun Master Admin dibuat melalui login Google.", 403);
-        requireValue(!Akun.some((entry) => entry.id !== id && entry.email === email), "Profil email sudah ada.", 409);
-        const fullName = text(input.fullName ?? previous?.fullName, 120);
         const role = input.role ?? previous?.role;
         requireValue(ROLES.includes(role), "Peran tidak valid.");
+        const email = previous?.email || emailAddress(input.email);
+        requireValue(role === "admin" ? validEmail(email) : !email || validEmail(email), "Masukkan alamat email Google yang valid untuk Admin Central.");
+        requireValue(previous || !email || email !== master, "Akun Master Admin dibuat melalui login Google.", 403);
+        requireValue(!email || !Akun.some((entry) => entry.id !== id && entry.email === email), "Profil email sudah ada.", 409);
+        const fullName = text(input.fullName ?? previous?.fullName, 120);
         requireValue(previous || role !== "admin" || emails.has(email), "Tambahkan email di spreadsheet untuk peran ini.");
-        requireValue(!registration || role === "bk", "Pendaftaran mandiri hanya untuk Guru BK.");
+        requireValue(!registration || role === previous.role, "Peran pendaftaran tidak dapat diubah.");
         const schoolId = schoolRole(role) ? input.schoolId ?? previous?.schoolId : null;
         requireValue(schoolId === null || Sekolah.some((entry) => entry.id === schoolId), "Pilih sekolah yang valid.");
         requireValue(!schoolRole(role) || schoolId, "Guru BK dan siswa memerlukan sekolah.");
-        const nis = role === "student" ? text(input.nis ?? previous?.nis ?? "", 60, false) : "";
-        requireValue(!nis || !Akun.some((entry) => entry.id !== id && entry.role === "student" && entry.schoolId === schoolId && entry.nis === nis), "NIS sudah digunakan di sekolah ini.", 409);
+        const identifiers = {};
+        for (const [kind, field] of Object.entries(identifierField)) {
+          const raw = role === kind ? text(input[field] ?? previous?.[field] ?? "", 30, false) : "";
+          const code = raw ? identifierValue(raw) : "";
+          requireValue(!code || !Akun.some((entry) => entry.id !== id && sameIdentifier(entry, kind, code)),
+            `${field.toUpperCase()} sudah digunakan.`, 409);
+          identifiers[field] = code;
+        }
         const enabled = input.enabled ?? previous?.enabled ?? true;
         requireValue(typeof enabled === "boolean", "Status izin login tidak valid.");
         const classId = role === "student" && previous?.schoolId === schoolId ? previous?.classId || null : null;
-        const account = { ...previous, id: id || randomUUID(), email, fullName, role, schoolId, classId, nis, enabled };
+        const account = { ...previous, id: id || randomUUID(), email: email || undefined, fullName, role, schoolId, classId, ...identifiers, enabled };
         if (previous?.registrationPending && enabled) account.registrationPending = false;
         if (previous?.registrationRejected && enabled) account.registrationRejected = false;
+        if (enabled) delete account.claimed;
         // Izin email saja belum memberi akses jika penyimpanan profil gagal.
-        if (!emails.has(email) && (!previous || (registration && enabled))) await store.addEmail(email);
+        if (role === "admin" && !emails.has(email) && !previous) await store.addEmail(email);
         await store.write([["Akun", account], ...(id && (!enabled || !ROLES.includes(previous.role)) ? revoke(Sesi, id) : [])]);
       });
     },

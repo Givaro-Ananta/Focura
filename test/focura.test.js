@@ -2,13 +2,16 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createDemoStore, demoProfile } from "../server/demo.js";
-import { createFocura, SESSION_AGE } from "../server/focura.js";
+import { createFocura, hashPassword, SESSION_AGE } from "../server/focura.js";
 
 const profile = (account) => ({ email: account.email, email_verified: true, sub: "google-" + account.id });
+const PASSWORD = "Password123";
+const passwordHash = await hashPassword(PASSWORD);
 
 function fixture() {
   const account = (id, role, schoolId, classId) => ({
     id, role, schoolId, classId, fullName: id, email: id + "@example.test", enabled: true,
+    ...(role === "student" ? { nis: "nis-" + id, passwordHash } : {}), ...(role === "bk" ? { nip: "nip-" + id, passwordHash } : {}),
   });
   const admin = account("admin", "admin");
   const teacher = account("bk-a", "bk", "a");
@@ -44,118 +47,183 @@ function fixture() {
     },
   };
   const service = createFocura(store, { now: () => now, masterEmail: "master@example.test" });
-  const actor = async (entry) => service.context(await service.startSession(profile(entry)));
-  return { admin, teacher, secondTeacher, student, stranger, service, store, tables, emails, actor,
+  const login = (entry) => {
+    const current = tables.Akun.find((account) => account.id === entry.id) || entry;
+    return current.role && current.role !== "admin"
+      ? service.startPasswordSession(current.role, current.nis || current.nip, PASSWORD) : service.startSession(profile(current));
+  };
+  const actor = async (entry) => service.context(await login(entry));
+  return { admin, teacher, secondTeacher, student, stranger, service, store, tables, emails, actor, login,
     advance(seconds) { now += seconds * 1000; } };
 }
 
-test("Google login requires verified, allowlisted email and an assigned role", async () => {
-  const { service, emails, admin, actor, tables } = fixture();
-  const newEmail = { email: " BARU@example.test ", email_verified: true, sub: "new-google" };
-  await assert.rejects(service.startSession(newEmail), { status: 403 });
-  emails.add("baru@example.test");
-  await assert.rejects(service.startSession(newEmail), /belum lengkap/);
+test("Google login is for Admin Central only and requires a verified, allowlisted email", async () => {
+  const { service, emails, admin, actor, tables, student } = fixture();
+  const newAdmin = { email: " ADMIN2@example.test ", email_verified: true, sub: "google-admin2" };
+  await assert.rejects(service.startSession(newAdmin), { status: 403 });
+  emails.add("admin2@example.test");
+  await assert.rejects(service.startSession(newAdmin), /belum lengkap/);
   const access = await actor(admin);
-  await service.saveAccount(access, { email: newEmail.email, fullName: "Baru", role: "student", schoolId: "a" });
-  await assert.rejects(service.startSession({ ...newEmail, email_verified: false }), { status: 403 });
-  await Promise.all([service.startSession(newEmail), service.startSession(newEmail)]);
-  assert.equal(tables.Akun.filter((account) => account.email === "baru@example.test").length, 1);
-  await assert.rejects(service.startSession({ ...newEmail, sub: "another-google" }), { status: 403 });
+  await service.saveAccount(access, { email: newAdmin.email, fullName: "Admin Dua", role: "admin" });
+  await assert.rejects(service.startSession({ ...newAdmin, email_verified: false }), { status: 403 });
+  await Promise.all([service.startSession(newAdmin), service.startSession(newAdmin)]);
+  assert.equal(tables.Akun.filter((account) => account.email === "admin2@example.test").length, 1);
+  await assert.rejects(service.startSession({ ...newAdmin, sub: "another-google" }), { status: 403 });
+  await assert.rejects(service.startSession(profile(student)), { code: "PasswordLoginOnly" });
   emails.add("master@example.test");
   const master = await actor({ id: "master", email: "master@example.test" });
   assert.equal(master.actor.role, "admin");
 });
 
-test("Guru BK self-registration requires verified Google identity and Admin Central approval", async () => {
-  const { service, admin, teacher, student, tables, emails, actor } = fixture();
-  const applicant = { email: " BARU@example.test ", email_verified: true, sub: "google-baru", name: "Guru Baru" };
-  await assert.rejects(service.registerTeacher({ ...applicant, email_verified: false }), { status: 403 });
-  await assert.rejects(service.registerTeacher({ ...applicant, email: "master@example.test" }), { status: 403 });
-  assert.equal(await service.registerTeacher(profile(student)), false);
-  assert.deepEqual(await Promise.all([service.registerTeacher(applicant), service.registerTeacher(applicant)]), [true, true]);
-  await assert.rejects(service.registerTeacher({ ...applicant, sub: "google-lain" }), { status: 403 });
-  await assert.rejects(service.registerTeacher({ ...applicant, email: "lain@example.test" }), { status: 403 });
-  assert.equal(tables.Sesi.length, 0);
-  assert(!emails.has("baru@example.test"));
-  await assert.rejects(service.startSession(applicant), { status: 409 });
-  const access = await actor(admin);
-  const directory = await service.centralView(access, "akun");
-  const pending = directory.accounts.filter(({ email }) => email === "baru@example.test");
-  assert.equal(pending.length, 1);
-  const [account] = pending;
-  assert.equal(account.fullName, applicant.name);
-  assert.equal(account.role, "bk");
-  assert.equal(account.registrationPending, true);
-  assert.equal(account.enabled, false);
-  assert.equal(account.emailAllowed, false);
-  assert.equal(account.googleSub, undefined);
+test("Students register with NIS and password, then wait for Guru BK approval", async () => {
+  const { service, teacher, student, tables, actor } = fixture();
+  const input = { role: "student", identifier: "20240001", fullName: "Siswa Baru", schoolId: "a", classId: "x", password: "rahasia-123" };
+  await assert.rejects(service.register({ ...input, password: "pendek" }), { status: 400 });
+  await assert.rejects(service.register({ ...input, identifier: "a b" }), { status: 400 });
+  await assert.rejects(service.register({ ...input, schoolId: "zzz" }), { status: 400 });
+  await assert.rejects(service.register({ ...input, classId: "y" }), { status: 400 });
+  await assert.rejects(service.register({ ...input, role: "admin" }), { status: 400 });
+  await service.register(input);
+  await assert.rejects(service.register(input), { status: 409 });
+  await assert.rejects(service.register({ ...input, fullName: "Lain", identifier: student.nis }), { status: 409 });
+  const record = tables.Akun.find(({ nis }) => nis === "20240001");
+  assert.equal(record.registrationPending, true);
+  assert.equal(record.enabled, false);
+  assert.notEqual(record.passwordHash, input.password);
+  assert.match(record.passwordHash, /^s1\$/);
+  await assert.rejects(service.startPasswordSession("student", "20240001", input.password), { code: "RegistrationPending" });
+
   const teacherAccess = await actor(teacher);
-  assert.throws(() => service.saveAccount(teacherAccess, { schoolId: "a", enabled: true }, account.id), { status: 403 });
-  await assert.rejects(service.saveAccount(access, { enabled: true }, account.id), { status: 400 });
-  await assert.rejects(service.saveAccount(access, { role: "student", schoolId: "a", enabled: true }, account.id), { status: 400 });
-  assert(!emails.has("baru@example.test"));
-  await service.saveAccount(access, { schoolId: "a", enabled: true }, account.id);
-  assert(emails.has("baru@example.test"));
-  const reviewed = (await service.centralView(await actor(admin), "akun")).accounts.find(({ id }) => id === account.id);
-  assert.equal(reviewed.emailAllowed, true);
-  await assert.rejects(service.startSession({ ...applicant, sub: "google-lain" }), { status: 403 });
-  const session = await service.startSession(applicant);
-  const approved = await service.context(session);
-  assert.equal(approved.actor.registrationPending, false);
-  assert.deepEqual((await service.dashboard(approved)).students.map(({ id }) => id), [student.id]);
-  assert.equal(await service.registerTeacher(applicant), false);
-  await service.saveAccount(access, { enabled: false }, account.id);
-  await assert.rejects(service.context(session), { status: 401 });
-  assert.equal(await service.registerTeacher(applicant), false);
-  await assert.rejects(service.startSession(applicant), { status: 403 });
+  const view = await service.dashboard(teacherAccess, undefined, "siswa");
+  assert.deepEqual(view.registrations.map(({ id }) => id), [record.id]);
+  assert(!JSON.stringify(view).includes(record.passwordHash));
+  await service.register({ ...input, identifier: "20240002", schoolId: "b", classId: "y" });
+  const other = tables.Akun.find(({ nis }) => nis === "20240002");
+  await assert.rejects(service.reviewRegistration(teacherAccess, other.id, true), { status: 403 });
+
+  await service.reviewRegistration(teacherAccess, record.id, true);
+  const { actor: me } = await service.context(await service.startPasswordSession("student", "20240001", input.password));
+  assert.deepEqual([me.role, me.schoolId, me.classId, me.registrationPending], ["student", "a", "x", false]);
+  await assert.rejects(service.startPasswordSession("student", "20240001", "salah-sekali"), { status: 401 });
+  await assert.rejects(service.startPasswordSession("bk", "20240001", input.password), { status: 401 });
+
+  await service.register({ ...input, identifier: "20240003" });
+  const rejected = tables.Akun.find(({ nis }) => nis === "20240003");
+  await Promise.all([service.reviewRegistration(teacherAccess, rejected.id, false), service.reviewRegistration(teacherAccess, rejected.id, false)]);
+  assert(!tables.Akun.some(({ id }) => id === rejected.id));
 });
 
-test("Rejecting a Guru BK registration deletes it and lets the applicant register again", async () => {
-  const { service, admin, teacher, emails, actor, tables } = fixture();
-  const applicant = { email: "ditolak@example.test", email_verified: true, sub: "google-ditolak" };
+test("Guru BK register with NIP and need Admin Central approval", async () => {
+  const { service, admin, teacher, tables, actor } = fixture();
+  const input = { role: "bk", identifier: "198001012005011001", fullName: "Guru Baru", schoolId: "a", password: "rahasia-123" };
+  await service.register(input);
+  const record = tables.Akun.find(({ nip }) => nip === input.identifier);
+  const teacherAccess = await actor(teacher);
+  assert.equal((await service.dashboard(teacherAccess, undefined, "siswa")).registrations.length, 0);
+  await assert.rejects(service.reviewRegistration(teacherAccess, record.id, true), { status: 403 });
   const adminAccess = await actor(admin);
+  const pending = (await service.centralView(adminAccess, "akun")).accounts.find(({ id }) => id === record.id);
+  assert.equal(pending.registrationPending, true);
+  assert.equal(pending.hasPassword, true);
+  assert.equal(pending.passwordHash, undefined);
+  await assert.rejects(service.startPasswordSession("bk", input.identifier, input.password), { code: "RegistrationPending" });
+  await service.reviewRegistration(adminAccess, record.id, true);
+  const bk = (await service.context(await service.startPasswordSession("bk", input.identifier, input.password))).actor;
+  assert.deepEqual([bk.role, bk.schoolId], ["bk", "a"]);
+  await assert.rejects(service.register({ ...input, fullName: "Lain" }), { status: 409 });
+});
+
+test("An existing account without a password is claimed by registration and restored if rejected", async () => {
+  const { service, teacher, tables, actor } = fixture();
+  tables.Akun.push({ id: "lama", role: "student", fullName: "Lama", email: "lama@example.test", schoolId: "a", classId: "x", nis: "OLD-1", enabled: true });
+  const input = { role: "student", identifier: "old-1", fullName: "Lama", schoolId: "a", password: "rahasia-123" };
+  await assert.rejects(service.register({ ...input, schoolId: "b" }), { status: 409 });
+  await service.register(input);
+  const claimed = tables.Akun.find(({ id }) => id === "lama");
+  assert.deepEqual([claimed.registrationPending, claimed.classId, claimed.enabled], [true, "x", true]);
   const teacherAccess = await actor(teacher);
-  await service.registerTeacher(applicant);
-  const { id } = tables.Akun.find(({ email }) => email === applicant.email);
-  assert.throws(() => service.rejectTeacherRegistration(teacherAccess, id), { status: 403 });
-  await assert.rejects(service.rejectTeacherRegistration(adminAccess, teacher.id), { status: 409 });
-  await Promise.all([service.rejectTeacherRegistration(adminAccess, id), service.rejectTeacherRegistration(adminAccess, id)]);
-  const directory = await service.centralView(await actor(admin), "akun");
-  assert(!directory.accounts.some((account) => account.id === id));
-  assert(!tables.Akun.some((account) => account.email === applicant.email));
-  assert(!emails.has(applicant.email));
-  await assert.rejects(service.startSession(applicant), { status: 403 });
-  assert(!tables.Sesi.some(({ accountId }) => accountId === id));
-  await assert.rejects(service.saveAccount(adminAccess, { schoolId: "a", enabled: true }, id), { status: 404 });
-  assert.deepEqual(await Promise.all([service.registerTeacher(applicant), service.registerTeacher(applicant)]), [true, true]);
-  const registrations = tables.Akun.filter((account) => account.email === applicant.email);
-  assert.equal(registrations.length, 1);
-  const [registration] = registrations;
-  assert.notEqual(registration.id, id);
-  assert.equal(registration.registrationPending, true);
-  await service.saveAccount(adminAccess, { schoolId: "a", enabled: true }, registration.id);
-  assert(emails.has(applicant.email));
-  assert.equal((await service.context(await service.startSession(applicant))).actor.id, registration.id);
+  await service.reviewRegistration(teacherAccess, "lama", false);
+  const restored = tables.Akun.find(({ id }) => id === "lama");
+  assert.equal(restored.passwordHash, undefined);
+  assert.equal(restored.registrationPending, false);
+  await service.register(input);
+  await service.reviewRegistration(teacherAccess, "lama", true);
+  assert.equal((await service.context(await service.startPasswordSession("student", "OLD-1", input.password))).actor.id, "lama");
 });
 
-test("A previously rejected Guru BK record is replaced by a verified new registration", async () => {
-  const { service, emails, tables } = fixture();
-  const applicant = { email: "lama@example.test", email_verified: true, sub: "google-lama" };
-  tables.Akun.push({ id: "rejected", email: applicant.email, role: "bk", googleSub: applicant.sub, enabled: false,
-    registrationPending: false, registrationRejected: true });
-  await assert.rejects(service.registerTeacher({ ...applicant, email_verified: false }), { status: 403 });
-  assert(tables.Akun.some((account) => account.id === "rejected"));
-  assert.equal(await service.registerTeacher(applicant), true);
-  assert(!tables.Akun.some((account) => account.id === "rejected"));
-  const registrations = tables.Akun.filter((account) => account.email === applicant.email);
-  assert.equal(registrations.length, 1);
-  assert.equal(registrations[0].registrationPending, true);
-  assert(!registrations[0].registrationRejected);
-  assert(!emails.has(applicant.email));
-  await assert.rejects(service.startSession(applicant), { status: 409 });
+test("Repeated wrong passwords lock the account temporarily", async () => {
+  const { service, student, advance } = fixture();
+  for (let attempt = 0; attempt < 5; attempt++) {
+    await assert.rejects(service.startPasswordSession("student", student.nis, "salah-salah"), { status: 401 });
+  }
+  await assert.rejects(service.startPasswordSession("student", student.nis, PASSWORD), { status: 429 });
+  advance(16 * 60);
+  const session = await service.startPasswordSession("student", student.nis, PASSWORD);
+  assert.equal((await service.context(session)).actor.id, student.id);
 });
 
-test("Admin Central can delete profiles and allowlist entries while protecting administrator access", async () => {
+test("Guru BK reset student passwords and Admin Central resets Guru BK passwords", async () => {
+  const { service, admin, teacher, student, stranger, tables, actor } = fixture();
+  await service.requestPasswordReset({ role: "student", identifier: student.nis });
+  await service.requestPasswordReset({ role: "student", identifier: "tidak-ada" });
+  const record = () => tables.Akun.find(({ id }) => id === student.id);
+  assert(record().resetRequestedAt);
+  const teacherAccess = await actor(teacher);
+  const oldSession = await service.startPasswordSession("student", student.nis, PASSWORD);
+  const listed = (await service.dashboard(teacherAccess, undefined, "siswa")).students.find(({ id }) => id === student.id);
+  assert(listed.resetRequestedAt);
+  await assert.rejects(service.resetPassword(teacherAccess, stranger.id), { status: 403 });
+  await assert.rejects(service.resetPassword(teacherAccess, teacher.id), { status: 403 });
+
+  const { temporaryPassword } = await service.resetPassword(teacherAccess, student.id);
+  assert.match(temporaryPassword, /^[A-Za-z0-9]{10}$/);
+  assert.equal(record().resetRequestedAt, undefined);
+  await assert.rejects(service.context(oldSession), { status: 401 });
+  await assert.rejects(service.startPasswordSession("student", student.nis, PASSWORD), { status: 401 });
+  const session = await service.startPasswordSession("student", student.nis, temporaryPassword);
+  const access = await service.context(session);
+  assert.equal(access.actor.mustChangePassword, true);
+  await assert.rejects(service.changePassword(access, { currentPassword: "salah-banget", newPassword: "baru-12345" }), { status: 403 });
+  await assert.rejects(service.changePassword(access, { currentPassword: temporaryPassword, newPassword: "pendek" }), { status: 400 });
+  await service.changePassword(access, { currentPassword: temporaryPassword, newPassword: "baru-12345" });
+  assert.equal((await service.context(session)).actor.mustChangePassword, false);
+  await service.startPasswordSession("student", student.nis, "baru-12345");
+  assert.throws(() => service.resetPassword(access, teacher.id), { status: 403 });
+
+  const adminAccess = await actor(admin);
+  const reset = await service.resetPassword(adminAccess, teacher.id);
+  await assert.rejects(service.startPasswordSession("bk", teacher.nip, PASSWORD), { status: 401 });
+  const teacherSession = await service.startPasswordSession("bk", teacher.nip, reset.temporaryPassword);
+  assert.equal((await service.context(teacherSession)).actor.mustChangePassword, true);
+});
+
+test("Guru BK can assign NIS and class within their own school", async () => {
+  const { service, teacher, student, stranger, actor } = fixture();
+  const access = await actor(teacher);
+  await service.updateStudent(access, student.id, { nis: "999111", classId: "x" });
+  assert.equal((await service.dashboard(await actor(teacher))).students[0].nis, "999111");
+  await assert.rejects(service.updateStudent(access, stranger.id, { nis: "777777" }), { status: 404 });
+  await assert.rejects(service.updateStudent(access, student.id, { nis: stranger.nis }), { status: 409 });
+  await assert.rejects(service.updateStudent(access, student.id, { classId: "y" }), { status: 400 });
+});
+
+test("Admin Central creates Guru BK and student profiles without email and keeps identifiers unique", async () => {
+  const { service, admin, student, tables, actor } = fixture();
+  const access = await actor(admin);
+  await service.saveAccount(access, { fullName: "Guru Lama", role: "bk", schoolId: "a", nip: "19700101" });
+  await assert.rejects(service.saveAccount(access, { fullName: "Dobel", role: "bk", schoolId: "a", nip: "19700101" }), { status: 409 });
+  await assert.rejects(service.saveAccount(access, { fullName: "Dobel", role: "student", schoolId: "b", nis: student.nis }), { status: 409 });
+  await assert.rejects(service.saveAccount(access, { email: "salah", role: "admin", fullName: "Admin" }), { status: 400 });
+  await assert.rejects(service.saveAccount(access, { email: "baru@example.test", role: "admin", fullName: "Admin Baru" }), { status: 400 });
+  await assert.rejects(service.saveAccount(access, { email: "master@example.test", role: "bk", schoolId: "a", fullName: "Master" }), { status: 403 });
+  const profile = tables.Akun.find(({ nip }) => nip === "19700101");
+  assert.equal(profile.email, undefined);
+  await service.register({ role: "bk", identifier: "19700101", fullName: "Guru Lama", schoolId: "a", password: "rahasia-123" });
+  await service.reviewRegistration(access, profile.id, true);
+  assert.equal((await service.context(await service.startPasswordSession("bk", "19700101", "rahasia-123"))).actor.id, profile.id);
+});
+
+test("Admin Central can delete profiles while protecting administrator access", async () => {
   const { service, admin, student, emails, tables, actor } = fixture();
   const access = await actor(admin);
   const studentAccess = await actor(student);
@@ -171,7 +239,7 @@ test("Admin Central can delete profiles and allowlist entries while protecting a
   emails.add(unprofiled);
   await service.deleteAccount(access, undefined, unprofiled);
   assert(!emails.has(unprofiled));
-  const session = await service.startSession(profile(student));
+  const session = await service.startPasswordSession("student", student.nis, PASSWORD);
   tables.Belajar.push({ id: "riwayat", owner: student.id });
   await service.deleteAccount(access, student.id);
   await service.deleteAccount(access, student.id);
@@ -180,57 +248,15 @@ test("Admin Central can delete profiles and allowlist entries while protecting a
   assert(tables.Sesi.find(({ id }) => id === session).revokedAt);
   assert(tables.Belajar.some(({ owner }) => owner === student.id));
   await assert.rejects(service.context(session), { status: 401 });
-  await assert.rejects(service.startSession(profile(student)), { status: 403 });
+  await assert.rejects(service.startPasswordSession("student", student.nis, PASSWORD), { status: 401 });
   assert.deepEqual((await service.centralView(await actor(admin), "akun")).protectedEmails,
     [masterProfile.email, admin.email]);
 });
 
-test("Admin Central can create Guru BK and student accounts and their emails remain revocable", async () => {
-  const { service, admin, student, emails, actor } = fixture();
-  const access = await actor(admin);
-  for (const role of ["bk", "student"]) {
-    const profile = { email: `${role}-baru@example.test`, email_verified: true, sub: `google-${role}-baru` };
-    const input = { ...profile, fullName: "Akun Baru", role, schoolId: "a" };
-    await service.saveAccount(access, input);
-    assert(emails.has(profile.email));
-    await assert.rejects(service.saveAccount(access, input), { status: 409 });
-    const session = await service.startSession(profile);
-    const account = (await service.context(session)).actor;
-    assert.equal(account.role, role);
-    emails.delete(profile.email);
-    await assert.rejects(service.context(session), { status: 401 });
-  }
-  await assert.rejects(service.saveAccount(access, { email: "salah", role: "student", schoolId: "a", fullName: "Salah" }), { status: 400 });
-  await assert.rejects(service.saveAccount(access, { email: "baru@example.test", role: "admin", fullName: "Admin Baru" }), { status: 400 });
-  await assert.rejects(service.saveAccount(access, { email: "master@example.test", role: "bk", schoolId: "a", fullName: "Master" }), { status: 403 });
-  const legacySession = await service.startSession(profile(student));
-  emails.delete(student.email);
-  await assert.rejects(service.context(legacySession), { status: 401 });
-  await assert.rejects(service.startSession(profile(student)), { status: 403 });
-});
-
-test("An interrupted spreadsheet sync can be retried without enabling an incomplete account", async () => {
-  const { service, admin, store, emails, tables, actor } = fixture();
-  const access = await actor(admin);
-  const newAccount = { id: "retry", email: "retry@example.test", role: "student", schoolId: "a", fullName: "Siswa Baru" };
-  const write = store.write;
-  store.write = async () => { throw new Error("Spreadsheet operasional tidak tersedia"); };
-  try {
-    await assert.rejects(service.saveAccount(access, newAccount), /operasional/);
-    assert(emails.has(newAccount.email));
-    assert(!tables.Akun.some(({ email }) => email === newAccount.email));
-    await assert.rejects(service.startSession(profile(newAccount)), { status: 403 });
-  } finally {
-    store.write = write;
-  }
-  await service.saveAccount(access, newAccount);
-  assert.equal((await actor(newAccount)).actor.role, "student");
-});
-
 test("Admin sees both schools and counts users once across sessions", async () => {
-  const { service, admin, teacher, secondTeacher, student, stranger, actor, advance } = fixture();
-  const sessions = await Promise.all([student, student, teacher, secondTeacher, stranger].map((entry) => service.startSession(profile(entry))));
-  const adminSession = await service.startSession(profile(admin));
+  const { service, admin, teacher, secondTeacher, student, stranger, actor, login, advance } = fixture();
+  const sessions = await Promise.all([student, student, teacher, secondTeacher, stranger].map((entry) => login(entry)));
+  const adminSession = await login(admin);
   let data = await service.dashboard(await service.context(adminSession));
   assert.deepEqual(data.stats.map((school) => [school.activeStudents, school.activeTeachers]), [[1, 2], [1, 0]]);
   await service.endSession(sessions[0]);
@@ -266,7 +292,8 @@ test("BK receives school-scoped data with no private reflections", async () => {
 test("Removed guardian roles cannot be created, sign in, or reuse existing sessions", async () => {
   const { service, admin, actor, tables, emails } = fixture();
   const access = await actor(admin);
-  const oldGuardian = { id: "wali", role: "guardian", fullName: "Wali", email: "wali@example.test", enabled: true };
+  const oldGuardian = { id: "wali", role: "guardian", fullName: "Wali", email: "wali@example.test", enabled: true,
+    nis: "wali-1", passwordHash };
   tables.Akun.push(oldGuardian);
   emails.add(oldGuardian.email);
   tables.Sesi.push({ id: "legacy-wali", accountId: oldGuardian.id, expiresAt: Number.MAX_SAFE_INTEGER });
@@ -279,7 +306,7 @@ test("Removed guardian roles cannot be created, sign in, or reuse existing sessi
   assert(!(await service.dashboard(await actor(admin))).accounts.some(({ role }) => role === "guardian"));
   await service.saveAccount(access, { role: "student", schoolId: "a" }, oldGuardian.id);
   await assert.rejects(service.context("legacy-wali"), { status: 401 });
-  assert.equal((await actor(oldGuardian)).actor.role, "student");
+  assert.equal(tables.Akun.find(({ id }) => id === oldGuardian.id).role, "student");
 });
 
 test("Demo displays five Bandar Lampung schools", async () => {
@@ -299,7 +326,7 @@ test("Admin pages return only the data needed by each section", async () => {
   assert.deepEqual(Object.keys(overview), ["stats"]);
   assert.equal(overview.stats[0].activeStudents, 1);
   const teachers = await service.centralView(adminAccess, "guru-bk");
-  assert.deepEqual(Object.keys(teachers).sort(), ["schools", "teachers"]);
+  assert.deepEqual(Object.keys(teachers).sort(), ["registrations", "schools", "teachers"]);
   const students = await service.centralView(adminAccess, "siswa", "a");
   assert.deepEqual(students.students.map(({ id }) => id), [student.id]);
   assert.equal(students.teachers, undefined);
@@ -327,10 +354,10 @@ test("Editing a school validates the new class before saving either change", asy
 });
 
 test("Class removal preserves learning and login, while access deactivation revokes all sessions", async () => {
-  const { service, admin, student, stranger, actor } = fixture();
+  const { service, admin, student, stranger, actor, login } = fixture();
   const adminAccess = await actor(admin);
-  const sessionA = await service.startSession(profile(student));
-  const sessionB = await service.startSession(profile(student));
+  const sessionA = await login(student);
+  const sessionB = await login(student);
   const access = await service.context(sessionA);
   const { tasks } = await service.updateLearning(access, { action: "importTasks", tasks: [{ title: "Belajar", priority: "Tinggi", completed: false }] });
   await assert.rejects(service.updateLearning(await actor(stranger), { action: "toggleTask", id: tasks[0].id }), { status: 404 });
@@ -342,7 +369,7 @@ test("Class removal preserves learning and login, while access deactivation revo
   await service.setClass(adminAccess, student.id, { classId: "x" });
   await service.saveAccount(adminAccess, { enabled: false }, student.id);
   for (const session of [sessionA, sessionB]) await assert.rejects(service.context(session), { status: 401 });
-  await assert.rejects(service.startSession(profile(student)), { status: 403 });
+  await assert.rejects(login(student), { status: 403 });
   await service.saveAccount(adminAccess, { enabled: true }, student.id);
   await assert.rejects(service.context(sessionA), { status: 401 });
   assert.equal((await service.learning(await actor(student))).kelas, "X");
@@ -350,7 +377,8 @@ test("Class removal preserves learning and login, while access deactivation revo
 
 test("School modules preserve defaults and constrain create, edit and removal to the assigned school", async () => {
   const { service, actor, teacher, student, stranger, tables, emails } = fixture();
-  const otherTeacher = { id: "bk-other", email: "other@example.test", role: "bk", schoolId: "b", enabled: true };
+  const otherTeacher = { id: "bk-other", email: "other@example.test", role: "bk", schoolId: "b", enabled: true,
+    nip: "nip-bk-other", passwordHash };
   tables.Akun.push(otherTeacher);
   emails.add(otherTeacher.email);
   const [bk, otherBk, ownStudent, otherStudent] = await Promise.all(

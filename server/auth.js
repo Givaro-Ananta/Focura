@@ -11,21 +11,45 @@ const credentialsProvider = typeof Credentials === "function" ? Credentials : Cr
 const key = Symbol.for("focura.service");
 export const focura = globalThis[key] ??= createFocura(demoEnabled ? createDemoStore() : sheets, {
   masterEmail: demoEnabled ? demoProfile.email : process.env.FOCURA_MASTER_EMAIL,
+  demo: demoEnabled,
 });
 
-const authOptions = {
-  secret: process.env.NEXTAUTH_SECRET,
-  providers: demoEnabled
-    ? [credentialsProvider({ id: "demo", name: demoProfile.name, credentials: { demoAccount: { type: "text" } },
+export const googleConfigured = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
+const errorPath = demoEnabled ? "/" : "/masuk-admin";
+
+function providers() {
+  if (demoEnabled) {
+    return [credentialsProvider({ id: "demo", name: demoProfile.name, credentials: { demoAccount: { type: "text" } },
       authorize(credentials) {
         const id = credentials?.demoAccount || "admin";
         if (!Object.hasOwn(demoProfiles, id)) return null;
         const { email, name } = demoProfiles[id];
         return { id, email, name };
       },
-    })]
-    : [googleProvider({ clientId: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET })],
-  pages: { signIn: "/", error: "/" },
+    })];
+  }
+  const list = [credentialsProvider({
+    id: "password",
+    name: "NIS/NIP",
+    credentials: { role: { type: "text" }, identifier: { type: "text" }, password: { type: "password" } },
+    async authorize(credentials) {
+      try {
+        const focuraSessionId = await focura.startPasswordSession(credentials?.role, credentials?.identifier, credentials?.password);
+        return { id: focuraSessionId, focuraSessionId };
+      } catch (error) {
+        if (isAppError(error)) throw new Error(error.code || "InvalidCredentials");
+        console.error("Pemeriksaan login NIS/NIP gagal.", error.code || error.name);
+        throw new Error("ServiceUnavailable");
+      }
+    },
+  })];
+  if (googleConfigured) list.push(googleProvider({ clientId: process.env.GOOGLE_CLIENT_ID, clientSecret: process.env.GOOGLE_CLIENT_SECRET }));
+  return list;
+}
+
+const authOptions = {
+  secret: process.env.NEXTAUTH_SECRET,
+  pages: { signIn: "/", error: demoEnabled ? "/" : "/masuk-admin" },
   session: { strategy: "jwt", maxAge: SESSION_AGE },
   callbacks: {
     async jwt({ token, account }) {
@@ -40,6 +64,28 @@ const authOptions = {
         return {};
       }
     },
+    redirect({ url, baseUrl }) {
+      const target = URL.canParse(url, baseUrl) ? new URL(url, baseUrl) : null;
+      return target?.origin === baseUrl ? target.href : baseUrl;
+    },
+    async signIn({ account, profile, user }) {
+      if (account?.provider === "password") {
+        account.focuraSessionId = user.focuraSessionId;
+        return true;
+      }
+      if (account?.provider !== (demoEnabled ? "demo" : "google")) return false;
+      try {
+        account.focuraSessionId = await focura.startSession(demoEnabled ? demoProfiles[user.id] : profile);
+        return true;
+      } catch (error) {
+        if (isAppError(error)) {
+          if (error.code === "PasswordLoginOnly") return "/?error=PasswordLoginOnly";
+          return error.message.includes("belum lengkap") ? "/?error=AccessIncomplete" : false;
+        }
+        console.error("Pemeriksaan akses Google gagal.", error.code || error.name);
+        return "/?error=ServiceUnavailable";
+      }
+    },
   },
   events: {
     async signOut({ token }) {
@@ -49,38 +95,5 @@ const authOptions = {
 };
 
 export function createAuthOptions() {
-  // NextAuth resolves the sign-in destination before invoking signIn, including on the Google callback.
-  let registerTeacher = false;
-  return {
-    ...authOptions,
-    callbacks: {
-      ...authOptions.callbacks,
-      redirect({ url, baseUrl }) {
-        const target = URL.canParse(url, baseUrl) ? new URL(url, baseUrl) : null;
-        const local = target?.origin === baseUrl;
-        registerTeacher = !demoEnabled && local && target.pathname === "/" && target.searchParams.get("daftar") === "guru-bk";
-        return local ? target.href : baseUrl;
-      },
-      async signIn({ account, profile, user }) {
-        if (account?.provider !== (demoEnabled ? "demo" : "google")) return false;
-        try {
-          if (registerTeacher) {
-            const pending = await focura.registerTeacher(profile);
-            return pending ? "/?pendaftaran=tertunda" : "/?pendaftaran=akun-ada";
-          }
-          account.focuraSessionId = await focura.startSession(demoEnabled ? demoProfiles[user.id] : profile);
-          return true;
-        } catch (error) {
-          if (isAppError(error)) {
-            if (error.code === "RegistrationRejected") return "/?error=RegistrationRejected";
-            if (registerTeacher) return "/?error=RegistrationDenied";
-            if (error.status === 409) return "/?pendaftaran=tertunda";
-            return error.message.includes("belum lengkap") ? "/?error=AccessIncomplete" : false;
-          }
-          console.error("Pemeriksaan akses Google gagal.", error.code || error.name);
-          return "/?error=ServiceUnavailable";
-        }
-      },
-    },
-  };
+  return { ...authOptions, providers: providers() };
 }

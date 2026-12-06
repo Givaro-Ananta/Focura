@@ -14,7 +14,11 @@ const routes = [
   ["PATCH", /^central\/accounts\/([^/]+)$/, "admin", (access, id, body) => focura.saveAccount(access, body, id)],
   ["DELETE", /^central\/accounts$/, "admin", (access, _, __, query) => focura.deleteAccount(access, undefined, query.get("email"))],
   ["DELETE", /^central\/accounts\/([^/]+)$/, "admin", (access, id) => focura.deleteAccount(access, id)],
-  ["POST", /^central\/accounts\/([^/]+)\/reject-registration$/, "admin", (access, id) => focura.rejectTeacherRegistration(access, id)],
+  ["POST", /^staff\/registrations\/([^/]+)\/approve$/, ["bk", "admin"], (access, id) => focura.reviewRegistration(access, id, true)],
+  ["POST", /^staff\/registrations\/([^/]+)\/reject$/, ["bk", "admin"], (access, id) => focura.reviewRegistration(access, id, false)],
+  ["POST", /^staff\/accounts\/([^/]+)\/reset-password$/, ["bk", "admin"], (access, id) => focura.resetPassword(access, id)],
+  ["PATCH", /^bk\/students\/([^/]+)$/, ["bk", "admin"], (access, id, body, query) => focura.updateStudent(access, id, body, query.get("school"))],
+  ["POST", /^me\/password$/, ["student", "bk"], (access, _, body) => focura.changePassword(access, body)],
   ["PATCH", /^central\/students\/([^/]+)\/class$/, "admin", (access, id, body) => focura.setClass(access, id, body)],
   ["GET", /^central\/student-preview\/learning$/, "admin", (access) => focura.learning(access, true)],
   ["POST", /^central\/student-preview\/learning$/, "admin", (access, _, body) => focura.updateLearning(access, body, true)],
@@ -31,29 +35,76 @@ const routes = [
   ["GET", /^me\/modules$/, "student", (access) => focura.modules(access)],
 ];
 
+const publicRoutes = [
+  ["GET", /^public\/options$/, () => focura.registrationOptions()],
+  ["POST", /^public\/register$/, (body) => focura.register(body)],
+  ["POST", /^public\/forgot$/, (body) => focura.requestPasswordReset(body)],
+];
+
+const attempts = new Map();
+function limited(request) {
+  const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
+  const time = Date.now();
+  const recent = (attempts.get(ip) || []).filter((at) => time - at < 10 * 60_000);
+  recent.push(time);
+  attempts.set(ip, recent);
+  if (attempts.size > 5000) attempts.clear();
+  return recent.length > 60;
+}
+
 function json(data, status = 200) {
   return Response.json(data, { status, headers: { "Cache-Control": "no-store" } });
+}
+
+function sameOrigin(request) {
+  return request.headers.get("origin") === new URL(process.env.NEXTAUTH_URL || request.url).origin;
+}
+
+async function readBody(request) {
+  const raw = await request.text();
+  if (raw.length > 1_000_000) return { error: json({ error: "Data permintaan terlalu besar." }, 413) };
+  let body;
+  try { body = JSON.parse(raw); } catch { body = null; }
+  if (!body || typeof body !== "object" || Array.isArray(body)) return { error: json({ error: "Data permintaan tidak valid." }, 400) };
+  return { body };
+}
+
+async function handlePublic(request, path) {
+  const route = publicRoutes.find(([method, pattern]) => method === request.method && pattern.test(path));
+  if (!route) return null;
+  let body;
+  if (request.method !== "GET") {
+    if (!sameOrigin(request)) return json({ error: "Asal permintaan tidak valid." }, 403);
+    if (limited(request)) return json({ error: "Terlalu banyak permintaan. Coba lagi beberapa menit lagi." }, 429);
+    const parsed = await readBody(request);
+    if (parsed.error) return parsed.error;
+    body = parsed.body;
+  }
+  return json((await route[2](body)) ?? { ok: true });
 }
 
 async function handle(request, context) {
   try {
     const { focura: path } = await context.params;
+    const publicResult = await handlePublic(request, path.join("/"));
+    if (publicResult) return publicResult;
     const route = routes.find(([method, pattern]) => method === request.method && pattern.test(path.join("/")));
     if (!route) return json({ error: "Layanan tidak ditemukan." }, 404);
     const [method, pattern, role, action] = route;
     const token = process.env.NEXTAUTH_SECRET ? await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET }) : null;
     const access = await focura.context(token?.focuraSessionId);
     if (![].concat(role).includes(access.actor.role)) return json({ error: "Akses ditolak." }, 403);
+    if (access.actor.mustChangePassword && !/^me\/password$/.test(path.join("/"))) {
+      return json({ error: "Buat password baru terlebih dahulu.", code: "PasswordChangeRequired" }, 403);
+    }
     const url = new URL(request.url);
     let body;
     if (method !== "GET") {
-      const origin = new URL(process.env.NEXTAUTH_URL || request.url).origin;
-      if (request.headers.get("origin") !== origin) return json({ error: "Asal permintaan tidak valid." }, 403);
+      if (!sameOrigin(request)) return json({ error: "Asal permintaan tidak valid." }, 403);
       if (method !== "DELETE") {
-        const raw = await request.text();
-        if (raw.length > 1_000_000) return json({ error: "Data permintaan terlalu besar." }, 413);
-        try { body = JSON.parse(raw); } catch { body = null; }
-        if (!body || typeof body !== "object" || Array.isArray(body)) return json({ error: "Data permintaan tidak valid." }, 400);
+        const parsed = await readBody(request);
+        if (parsed.error) return parsed.error;
+        body = parsed.body;
       }
     }
     const [, id] = pattern.exec(path.join("/"));
