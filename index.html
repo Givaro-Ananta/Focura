@@ -20,10 +20,16 @@
     <main class="auth-landscape-card" aria-labelledby="login-title">
       <div class="auth-form-panel">
         <p class="auth-eyebrow auth-demo-only">Mode Demo Lokal</p>
+        <span id="admin-badge" class="auth-admin-badge" hidden>
+          <svg class="ui-icon" aria-hidden="true">
+            <use href="/assets/svg/interface.svg#shield-check" />
+          </svg>
+          <span>Admin</span>
+        </span>
         <h1 id="login-title">Masuk ke Focura</h1>
         <div id="auth-alert" role="alert"></div>
         <div id="auth-status" role="status"></div>
-        <label id="demo-account-choice" class="form-group hidden">Akun demo
+        <label id="demo-account-choice" for="demo-account" class="form-group hidden">Akun demo
           <select id="demo-account" class="form-control">
             <option value="admin">Admin Central</option>
             <option value="bk">Guru BK (SMAN 1)</option>
@@ -31,7 +37,7 @@
             <option value="student-other">Siswa (SMAN 2)</option>
           </select>
         </label>
-        <button id="btn-google-login" type="button" class="btn btn-google btn-block" disabled>
+        <button id="btn-google-login" type="button" class="btn btn-google btn-block" disabled hidden>
           <svg class="google-mark" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
             <path fill="#4285F4"
               d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92c-.26 1.37-1.04 2.53-2.21 3.31v2.77h3.57c2.08-1.92 3.28-4.74 3.28-8.09z" />
@@ -48,20 +54,95 @@
           <span class="btn-spinner" aria-hidden="true"></span>
           <span id="auth-button-label">Masuk dengan Google</span>
         </button>
-        <div id="teacher-registration" class="auth-registration hidden">
-          <div class="auth-role-row">
-            <span>Guru BK?</span>
-            <button id="btn-teacher-register" type="button" class="auth-role-trigger"
-              aria-describedby="teacher-register-help" disabled>
+        <div id="admin-error" class="auth-field-error auth-admin-error" role="alert" hidden>
+          <svg class="ui-icon" aria-hidden="true">
+            <use href="/assets/svg/interface.svg#alert-circle" />
+          </svg>
+          <span></span>
+        </div>
+        <div id="standard-login">
+          <div class="auth-role-tabs" role="tablist" aria-label="Jenis akun">
+            <button id="tab-student" type="button" class="auth-role-tab is-active" role="tab" aria-selected="true"
+              aria-controls="form-password-login" data-role="student">
+              <svg class="ui-icon" aria-hidden="true">
+                <use href="/assets/svg/interface.svg#graduation-cap" />
+              </svg>
+              Siswa
+            </button>
+            <button id="tab-bk" type="button" class="auth-role-tab" role="tab" aria-selected="false"
+              aria-controls="form-password-login" data-role="bk">
               <svg class="ui-icon" aria-hidden="true">
                 <use href="/assets/svg/interface.svg#counselor" />
               </svg>
-              <span class="btn-spinner" aria-hidden="true"></span>
-              <span id="teacher-register-label">Daftar sebagai Guru BK</span>
+              Guru BK
             </button>
           </div>
-          <p id="teacher-register-help">Daftar dengan Google. Admin Central akan meninjau pendaftaranmu sebelum akses
-            dibuka.</p>
+          <form id="form-password-login" class="auth-login-form" novalidate>
+            <div class="form-group">
+              <div class="auth-label-row">
+                <label id="login-identifier-label" for="login-identifier">NIS</label>
+                <span class="auth-hint-wrap">
+                  <button id="login-identifier-hint" type="button" class="auth-hint-trigger"
+                    aria-label="Kepanjangan NIS: Nomor Induk Siswa">
+                    <svg class="ui-icon" aria-hidden="true">
+                      <use href="/assets/svg/interface.svg#alert-circle" />
+                    </svg>
+                  </button>
+                  <span id="login-identifier-tooltip" class="auth-hint-tooltip" role="tooltip">Nomor Induk Siswa</span>
+                </span>
+              </div>
+              <input id="login-identifier" name="identifier" class="form-control" type="text" autocomplete="username"
+                inputmode="numeric" maxlength="30" placeholder="Masukkan NIS" aria-describedby="login-identifier-help"
+                required>
+              <p id="login-identifier-help" class="auth-field-help">Gunakan NIS yang tertera di kartu pelajar.</p>
+              <div id="login-identifier-error" class="auth-field-error" role="alert" hidden>
+                <svg class="ui-icon" aria-hidden="true">
+                  <use href="/assets/svg/interface.svg#alert-circle" />
+                </svg>
+                <span></span>
+              </div>
+            </div>
+            <div class="form-group">
+              <label for="login-password">Password</label>
+              <div class="auth-password-wrap">
+                <input id="login-password" name="password" class="form-control" type="password"
+                  autocomplete="current-password" minlength="8" maxlength="128" placeholder="Masukkan password"
+                  required>
+                <button id="btn-toggle-password" type="button" class="auth-password-toggle"
+                  aria-label="Tampilkan password" aria-pressed="false">
+                  <svg class="ui-icon" aria-hidden="true">
+                    <use href="/assets/svg/interface.svg#eye" />
+                  </svg>
+                </button>
+              </div>
+              <div id="login-password-error" class="auth-field-error" role="alert" hidden>
+                <svg class="ui-icon" aria-hidden="true">
+                  <use href="/assets/svg/interface.svg#alert-circle" />
+                </svg>
+                <span></span>
+              </div>
+              <div class="auth-forgot-row">
+                <button id="btn-forgot-password" type="button" class="auth-text-button">Lupa password?</button>
+              </div>
+            </div>
+            <button id="btn-password-login" type="submit" class="btn btn-primary btn-block">
+              <span class="btn-spinner" aria-hidden="true"></span>
+              <span id="password-login-label">Masuk</span>
+            </button>
+          </form>
+          <div class="auth-trust-block">
+            <a href="/privasi" class="auth-privacy-link">Kebijakan Privasi</a>
+          </div>
+          <button id="btn-open-register" type="button" class="btn btn-outline btn-block auth-register-button">
+            Daftar akun siswa
+          </button>
+          <p id="bk-register-note" class="auth-bk-note" hidden>Akun Guru BK dibuat oleh admin sekolah.</p>
+        </div>
+        <p id="admin-login-note" class="auth-admin-note hidden">Akses khusus Admin Central. Gunakan akun Google yang
+          sudah terdaftar sebagai admin.</p>
+        <div id="admin-links-row" class="auth-admin-links" hidden>
+          <a id="admin-back-link" href="/" class="auth-back-link" hidden>← Kembali ke halaman masuk</a>
+          <a id="admin-privacy-link" href="/privasi" class="auth-privacy-link" hidden>Kebijakan Privasi</a>
         </div>
         <div class="auth-support auth-demo-only">
           <svg class="ui-icon" aria-hidden="true">
@@ -72,13 +153,14 @@
         </div>
       </div>
       <div class="auth-brand-panel">
-        <img class="auth-photo" src="/assets/focura-cover.png" width="1672" height="941" fetchpriority="high"
+        <img class="auth-photo" src="/assets/focura-cover.png" width="1672" height="941" loading="lazy"
           alt="Ruang untuk Kembali Fokus. Atur target belajar, latih konsentrasi, dan refleksikan progresmu dengan dukungan Guru BK." />
+        <p class="visually-hidden">Ruang untuk kembali fokus. Atur target belajar, latih konsentrasi, dan refleksikan
+          progresmu dengan dukungan Guru BK.</p>
       </div>
     </main>
-    <footer class="auth-footer">
-      <p>Masuk dengan Google hanya menggunakan nama dan alamat email untuk verifikasi akses Focura.</p>
-      <a href="/privasi">Kebijakan Privasi</a>
+    <footer class="auth-footer auth-demo-only">
+      <p id="auth-footer-note"></p>
     </footer>
   </div>
 
@@ -133,8 +215,10 @@
           </ul>
         </nav>
         <div class="student-account">
-          <a id="student-preview-exit" class="btn btn-primary btn-block preview-exit" href="/admin" hidden>Kembali ke Admin
+          <a id="student-preview-exit" class="btn btn-primary btn-block preview-exit" href="/admin" hidden>Kembali ke
+            Admin
             Central</a>
+          <button id="btn-student-password" type="button" class="btn btn-outline btn-block">Ubah Password</button>
           <button id="btn-student-logout" type="button" class="btn btn-outline btn-block">Keluar Akun</button>
         </div>
       </div>
@@ -506,7 +590,10 @@
             Central</a>
           <div class="workspace-account-meta">
             <p id="admin-name-label"></p>
-            <button id="btn-admin-logout" type="button" class="workspace-logout">Keluar</button>
+            <div class="workspace-account-actions">
+              <button id="btn-admin-password" type="button" class="workspace-logout" hidden>Ubah password</button>
+              <button id="btn-admin-logout" type="button" class="workspace-logout">Keluar</button>
+            </div>
           </div>
         </div>
       </div>
@@ -536,7 +623,8 @@
     <div class="modal-header">
       <h2 id="module-preview-title">Pratinjau modul</h2>
       <div class="modal-header-actions">
-        <a id="module-preview-external" class="btn btn-outline" target="_blank" rel="noopener noreferrer" hidden>Buka di Drive</a>
+        <a id="module-preview-external" class="btn btn-outline" target="_blank" rel="noopener noreferrer" hidden>Buka di
+          Drive</a>
         <form method="dialog"><button class="btn btn-outline" autofocus>Tutup</button></form>
       </div>
     </div>

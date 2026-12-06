@@ -21,8 +21,14 @@ export function loginUser(provider, callbackUrl, options) {
   return signIn(provider, { callbackUrl, ...options });
 }
 
+function signOutPath() {
+  const demo = document.getElementById("focura")?.dataset.demo === "true";
+  const admin = document.body.dataset.focuraRole === "admin";
+  return !demo && admin ? "/masuk-admin" : "/";
+}
+
 export function logoutUser() {
-  return signOut({ callbackUrl: "/" });
+  return signOut({ callbackUrl: signOutPath() });
 }
 
 export async function api(path, method = "GET", body) {
@@ -31,7 +37,7 @@ export async function api(path, method = "GET", body) {
   });
   const data = await readJson(response);
   if (response.status === 401) {
-    window.location.replace("/?error=SessionExpired");
+    window.location.replace(`${signOutPath()}?error=SessionExpired`);
     throw Object.assign(new Error("Sesi telah berakhir. Mengarahkan ke halaman masuk…"), { status: 401, redirecting: true });
   }
   if (!response.ok) throw Object.assign(new Error(data.error || "Permintaan tidak dapat diproses."), { status: response.status });

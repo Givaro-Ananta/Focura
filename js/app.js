@@ -5,108 +5,47 @@
  */
 
 import { APP_CONFIG } from "./config.js";
-import { getActiveSession, loginUser, logoutUser } from "./auth.js";
+import { getActiveSession, logoutUser } from "./auth.js";
 import { getStudentData, loadStudentData, loadStudentModules, updateStudentData, useStudentPreview } from "./storage.js";
 import { exportStudentWorkbook, importReportText, importStudentWorkbook } from "./excel-sync.js";
-import { setupFocusTimer } from "./focus-timer.js";
 import { syncDropdown } from "./dropdowns.js";
+import { setupFocusTimer } from "./focus-timer.js";
 import { JAKARTA } from "./learning-rules.js";
+import { setupLogin } from "./login.js";
 import { setupMonitor } from "./monitor.js";
+import { openChangePasswordDialog } from "./password.js";
 import { confirmDialog, emptyState, escapeHtml, openModuleModal, setFeedback, setupMobileMenu, showToast } from "./ui.js";
 import { pagePath, WORKSPACES } from "./workspaces.js";
 
 export async function initializeApp() {
-  const button = document.getElementById("btn-google-login");
-  const buttonLabel = document.getElementById("auth-button-label");
-  const register = document.getElementById("btn-teacher-register");
-  const registerLabelEl = document.getElementById("teacher-register-label");
-  const registerLabel = registerLabelEl.textContent;
-  const registerHelp = document.getElementById("teacher-register-help");
-  const { demo: demoFlag, oauthTesting: oauthTestingFlag, workspace, section } = document.getElementById("focura").dataset;
+  const root = document.getElementById("focura");
+  const { demo: demoFlag, adminLogin: adminLoginFlag, workspace, section } = root.dataset;
   const demo = demoFlag === "true";
-  const oauthTesting = oauthTestingFlag === "true";
-  const demoAccount = document.getElementById("demo-account");
+  const adminLogin = adminLoginFlag === "true";
   const authView = document.getElementById("auth-view");
   const loading = document.getElementById("workspace-loading");
-  const loginLabel = () => !demo ? "Masuk dengan Google" : demoAccount.value === "admin" ? "Masuk sebagai Admin Demo" : "Masuk ke Demo";
-  function showLogin() {
-    loading?.remove();
-    document.getElementById("admin-app-view")?.classList.add("hidden");
-    authView.classList.remove("hidden");
-    authView.classList.add("is-visible");
-    button.classList.remove("is-loading");
-    register.classList.remove("is-loading");
-    buttonLabel.textContent = loginLabel();
-    registerLabelEl.textContent = registerLabel;
-    button.disabled = false;
-    register.disabled = false;
-    demoAccount.disabled = false;
-  }
-  if (demo) {
-    button.classList.remove("btn-google");
-    button.classList.add("btn-primary");
-    button.querySelector(".google-mark")?.classList.add("hidden");
-    button.querySelector(".auth-demo-icon")?.classList.remove("hidden");
-    document.getElementById("demo-account-choice").classList.remove("hidden");
-    if (workspace === "bk") {
-      demoAccount.value = "bk";
-      syncDropdown(demoAccount);
-    }
-    demoAccount.onchange = () => { buttonLabel.textContent = loginLabel(); };
-  } else {
-    document.getElementById("teacher-registration").classList.remove("hidden");
-    if (oauthTesting) {
-      registerHelp.textContent = "Tahap uji coba: pastikan email Google-mu sudah diizinkan oleh Admin Central di daftar uji coba sebelum mendaftar.";
-    }
-  }
-  async function connect(registering = false) {
-    button.disabled = true;
-    register.disabled = true;
-    demoAccount.disabled = true;
-    (registering ? register : button).classList.add("is-loading");
-    (registering ? registerLabelEl : buttonLabel).textContent = "Menghubungkan…";
-    showAuthAlert("");
-    document.getElementById("auth-status").textContent = "";
-    try {
-      const demoHome = { admin: "/admin", bk: "/bk", student: "/", "student-other": "/" };
-      const destination = registering ? "/?daftar=guru-bk" : workspace ? pagePath(workspace, section) + window.location.search
-        : demo ? demoHome[demoAccount.value] : "/";
-      await loginUser(demo ? "demo" : "google", destination,
-        demo ? { demoAccount: demoAccount.value } : undefined);
-    } catch {
-      showAuthAlert(registering ? "Pendaftaran gagal dimulai. Silakan coba lagi." : "Login gagal dimulai. Silakan coba lagi.");
-      showLogin();
-    }
-  }
-  button.onclick = () => connect();
-  register.onclick = () => connect(true);
+  const login = setupLogin({ demo, adminLogin, workspace, section });
 
   try {
     const user = await getActiveSession();
-    if (!button.isConnected) return;
+    if (!root.isConnected) return;
     if (!user) {
-      showLogin();
-      const query = new URLSearchParams(window.location.search);
-      const error = query.get("error");
-      if (error) showAuthAlert({
-        AccessDenied: oauthTesting
-          ? "Akses ditolak. Pastikan email Google-mu sudah terdaftar di daftar akun Focura dan daftar uji coba Google oleh Admin Central."
-          : "Email ini belum diizinkan. Hubungi Admin Central.",
-        AccessIncomplete: "Peran atau penugasan akun belum lengkap. Hubungi Admin Central.",
-        SessionExpired: "Sesi telah berakhir. Masuk kembali untuk melanjutkan.",
-        RegistrationDenied: "Pendaftaran Guru BK tidak dapat diproses. Periksa akun Google atau hubungi Admin Central.",
-        RegistrationRejected: "Pendaftaran Guru BK sebelumnya ditolak. Pilih Daftar sebagai Guru BK untuk mengajukan kembali.",
-        ServiceUnavailable: "Layanan akun sementara tidak tersedia. Silakan coba lagi.",
-        OAuthSignin: "Tidak dapat terhubung ke layanan masuk Google. Periksa koneksi internet lalu coba lagi.",
-        OAuthCallback: "Proses masuk Google dibatalkan atau gagal diverifikasi. Silakan coba lagi.",
-        Callback: "Proses autentikasi tidak selesai. Silakan coba masuk kembali.",
-        Configuration: "Konfigurasi autentikasi server belum lengkap. Hubungi pengelola sistem.",
-      }[error] || "Login tidak dapat diselesaikan. Silakan coba lagi.");
-      if (query.get("pendaftaran") === "tertunda") {
-        document.getElementById("auth-status").textContent = "Pendaftaran Guru BK menunggu persetujuan Admin Central. Masuk kembali setelah akun diaktifkan.";
-      } else if (query.get("pendaftaran") === "akun-ada") {
-        document.getElementById("auth-status").textContent = "Akun ini sudah terdaftar. Gunakan Masuk dengan Google atau hubungi Admin Central jika perlu bantuan.";
+      if (!demo && workspace === "admin") {
+        window.location.replace("/masuk-admin");
+        return;
       }
+      login.show();
+      login.showQueryMessages();
+      return;
+    }
+    if (adminLogin) {
+      window.location.replace(user.role === "admin" ? "/admin" : user.role === "bk" ? "/bk" : "/");
+      return;
+    }
+    document.body.dataset.focuraRole = user.role;
+    if (user.mustChangePassword) {
+      login.show();
+      openChangePasswordDialog({ required: true, name: user.fullName });
       return;
     }
     const userWorkspace = Object.keys(WORKSPACES).find((name) => WORKSPACES[name].role === user.role);
@@ -118,12 +57,18 @@ export async function initializeApp() {
     if (user.role === "student" || studentPreview) {
       useStudentPreview(studentPreview);
       user.kelas = await loadStudentData();
-      if (!button.isConnected) return;
+      if (!root.isConnected) return;
       renderStudentDashboard(user, studentPreview);
+      const passwordButton = document.getElementById("btn-student-password");
+      passwordButton.hidden = studentPreview;
+      passwordButton.onclick = () => openChangePasswordDialog({ name: user.fullName });
       document.getElementById("student-app-view").classList.remove("hidden");
       loading?.remove();
     } else {
       document.getElementById("btn-admin-logout").onclick = leave;
+      const passwordButton = document.getElementById("btn-admin-password");
+      passwordButton.hidden = user.role !== "bk";
+      passwordButton.onclick = () => openChangePasswordDialog({ name: user.fullName });
       authView.classList.add("hidden");
       loading?.remove();
       document.getElementById("admin-app-view").classList.remove("hidden");
@@ -131,9 +76,9 @@ export async function initializeApp() {
     }
     authView.classList.add("hidden");
   } catch (error) {
-    if (!button.isConnected || error?.redirecting) return;
-    showLogin();
-    showAuthAlert(error.message);
+    if (!root.isConnected || error?.redirecting) return;
+    login.show();
+    login.setAlert(error.message);
   }
 }
 
@@ -141,10 +86,6 @@ function leave() {
   logoutUser().catch((error) => {
     if (!error?.redirecting) showToast(error.message, "error");
   });
-}
-
-function showAuthAlert(message) {
-  document.getElementById("auth-alert").textContent = message;
 }
 
 async function saveLearning(action, values) {
@@ -189,8 +130,11 @@ function renderStudentDashboard(user, preview) {
     metaEl.innerHTML = `<span class="meta-inline"><span>NIS ${escapeHtml(user.nis || "-")}</span><span>${escapeHtml(user.kelas)}</span></span>`;
   }
   document.getElementById("student-preview-exit").hidden = !preview;
+  const accountLabel = user.role === "student"
+    ? (user.nis ? `NIS ${escapeHtml(user.nis)}` : "NIS belum diisi")
+    : escapeHtml(user.email || "Admin Central");
   document.getElementById("student-account-info").innerHTML =
-    `<span class="meta-inline"><span>${escapeHtml(user.email)}</span><span>${escapeHtml(user.kelas)}</span><span>Ruang pribadi aktif</span></span>`;
+    `<span class="meta-inline"><span>${accountLabel}</span><span>${escapeHtml(user.kelas)}</span><span>Ruang pribadi aktif</span></span>`;
 
   // Navigasi Menu Siswa
   const menuToggle = document.getElementById("student-menu-toggle");

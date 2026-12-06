@@ -151,7 +151,7 @@ export function showDialog(container, title, fields) {
   dialog.className = "workspace-dialog";
   dialog.setAttribute("aria-labelledby", "workspace-dialog-title");
   dialog.innerHTML = `<div class="workspace-dialog-heading"><h2 id="workspace-dialog-title">${escapeHtml(title)}</h2>
-    <button type="button" class="workspace-row-action" data-action="close-dialog">Tutup</button></div>
+    <button type="button" class="workspace-dialog-close" data-action="close-dialog" aria-label="Tutup" title="Tutup"><svg class="ui-icon" aria-hidden="true"><use href="/assets/svg/interface.svg#x-mark" /></svg></button></div>
     <p class="workspace-feedback" role="status"></p>${fields}`;
   container.append(dialog);
   dialog.querySelector('[data-action="close-dialog"]').onclick = () => dialog.close();
@@ -170,7 +170,7 @@ export function confirmDialog(container, { title, message, confirmLabel = "Lanju
   const headingId = `confirm-dialog-title-${Date.now()}`;
   dialog.setAttribute("aria-labelledby", headingId);
   dialog.innerHTML = `<div class="workspace-dialog-heading"><h2 id="${headingId}">${escapeHtml(title)}</h2>
-    <button type="button" class="workspace-row-action" data-confirm="cancel">Tutup</button></div>
+    <button type="button" class="workspace-dialog-close" data-confirm="cancel" aria-label="Tutup" title="Tutup"><svg class="ui-icon" aria-hidden="true"><use href="/assets/svg/interface.svg#x-mark" /></svg></button></div>
     <p class="confirm-message">${escapeHtml(message)}</p>
     <div class="workspace-actions">
       <button type="button" class="btn ${destructive ? "btn-danger-solid" : "btn-primary"}" data-confirm="ok">${escapeHtml(confirmLabel)}</button>

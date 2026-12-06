@@ -66,6 +66,57 @@ function sessionStatus(account) {
     <span class="workspace-meta">${escapeHtml(lastLogin)}</span>`;
 }
 
+function resetRequestedLabel(account) {
+  return account.resetRequestedAt
+    ? `<span class="account-badge is-pending">Diminta</span><span class="workspace-meta">${escapeHtml(new Date(account.resetRequestedAt).toLocaleString("id-ID", { timeZone: JAKARTA }))}</span>`
+    : '<span class="workspace-meta">Siap direset</span>';
+}
+
+function passwordCell(account) {
+  return `<div class="workspace-actions password-cell">${resetRequestedLabel(account)}
+    ${iconAction("reset-password", "key", `Reset password ${account.fullName}`, { id: account.id })}</div>`;
+}
+
+function showTemporaryPassword(name, password) {
+  const dialog = showDialog(document.getElementById("monitor-content"), "Password sementara", `
+    <p class="password-dialog-lead">Sampaikan password sementara ini kepada <strong>${escapeHtml(name)}</strong>.
+      Password hanya ditampilkan sekali dan wajib diganti saat pengguna masuk.</p>
+    <div class="temporary-password"><code>${escapeHtml(password)}</code>
+      <button type="button" class="btn btn-outline" data-copy-password>Salin</button></div>
+    <p class="auth-dialog-note">Minta pengguna segera masuk dan membuat password baru. Jangan bagikan password melalui
+      grup atau pesan publik.</p>`);
+  const button = dialog.querySelector("[data-copy-password]");
+  button.onclick = async () => {
+    try {
+      await navigator.clipboard.writeText(password);
+      button.textContent = "Tersalin";
+      showToast("Password sementara disalin.", "success");
+    } catch {
+      button.textContent = "Salin manual";
+    }
+  };
+}
+
+function registrationPanel(registrations = []) {
+  if (!registrations.length) return "";
+  const teacher = registrations[0]?.role === "bk";
+  return `<section class="workspace-section registration-panel">
+    <div class="workspace-section-heading">
+      <h2>Pendaftaran menunggu persetujuan</h2>
+      <p>Tinjau nama, ${teacher ? "NIP, dan sekolah" : "NIS, dan kelas"} sebelum membuka akses.</p>
+    </div>
+    ${table(["Pendaftar", "NIS/NIP", "Sekolah dan kelas", "Aksi"], registrations.map((entry) => [
+      identity(entry.fullName, entry.role === "bk" ? "Guru BK" : "Siswa"),
+      escapeHtml(entry.role === "student" ? entry.nis || "Belum diisi" : entry.nip || "Belum diisi"),
+      identity(entry.role === "student" ? entry.kelas : entry.school, entry.role === "student" ? entry.school : ""),
+      `<div class="workspace-actions">
+        <button type="button" class="btn btn-primary" data-action="approve-registration" data-id="${escapeHtml(entry.id)}">Setujui</button>
+        <button type="button" class="btn btn-outline" data-action="reject-registration" data-id="${escapeHtml(entry.id)}">Tolak</button>
+      </div>`,
+    ]), "Tidak ada pendaftaran.", "user-check")}
+  </section>`;
+}
+
 function overview(stats) {
   const sum = (field) => stats.reduce((total, school) => total + school[field], 0);
   return `<dl class="workspace-stats">
@@ -119,7 +170,7 @@ function accountStatus(account) {
   if (account.registrationRejected) return "rejected";
   if (account.registrationPending) return "pending";
   if (!account.enabled) return "disabled";
-  return account.emailAllowed ? "enabled" : "unlisted";
+  return account.role === "admin" && !account.emailAllowed ? "unlisted" : "enabled";
 }
 
 function accountBadge(statusKey) {
@@ -129,7 +180,7 @@ function accountBadge(statusKey) {
 function accountFilters(data, role, status, searchValue) {
   return `${data.schools.length ? "" : '<p class="workspace-note">Tambahkan sekolah melalui <a href="/admin/sekolah">Sekolah &amp; Kelas</a> untuk membuat atau menyetujui akun Guru BK dan siswa.</p>'}
     <div class="workspace-filters">
-      <label>Cari akun<input type="search" class="form-control" id="filter-account-search" value="${escapeHtml(searchValue)}" placeholder="Nama atau email"></label>
+      <label>Cari akun<input type="search" class="form-control" id="filter-account-search" value="${escapeHtml(searchValue)}" placeholder="Nama, NIS, NIP, atau email"></label>
       <label>Peran<select class="form-control" id="filter-account-role">${options([["", "Semua peran"], ...Object.entries(roles)], role)}</select></label>
       <label>Status akun<select class="form-control" id="filter-account-status">${options([["", "Semua status"], ...Object.entries(accountStatuses)], status)}</select></label>
     </div>`;
@@ -139,19 +190,29 @@ function accountRows(data, role, status, query) {
   const needle = query.trim().toLocaleLowerCase("id-ID");
   const matchesQuery = (...fields) => !needle || fields.some((value) => String(value ?? "").toLocaleLowerCase("id-ID").includes(needle));
   const deleteAction = (email, id) => data.protectedEmails?.includes(email) ? ""
-    : iconAction("delete-account", "trash", `Hapus akun ${email}`, {
+    : iconAction("delete-account", "trash", `Hapus akun ${email || id}`, {
       id, destructive: true, attrs: ` data-email="${escapeHtml(email)}"`,
     });
+  const accountDetail = (account) => {
+    if (account.role === "admin") return account.email;
+    const identifier = account.role === "student"
+      ? (account.nis ? `NIS ${account.nis}` : "NIS belum diisi")
+      : (account.nip ? `NIP ${account.nip}` : "NIP belum diisi");
+    return [identifier, account.email].filter(Boolean).join(", ");
+  };
   const rows = data.accounts
-    .filter((account) => (!role || account.role === role) && (!status || accountStatus(account) === status) && matchesQuery(account.fullName, account.email))
+    .filter((account) => (!role || account.role === role) && (!status || accountStatus(account) === status) &&
+      matchesQuery(account.fullName, account.email, account.nis, account.nip))
     .sort((a, b) => Number(Boolean(b.registrationPending)) - Number(Boolean(a.registrationPending)))
     .map((account) => {
       const statusKey = accountStatus(account);
+      const canReset = account.role !== "admin" && account.enabled && !account.registrationPending && !account.registrationRejected;
       return [
-        identity(account.fullName, account.email), escapeHtml(roles[account.role]),
+        identity(account.fullName, accountDetail(account)), escapeHtml(roles[account.role]),
         accountBadge(statusKey),
         `<div class="workspace-actions">${iconAction("edit-account", account.registrationPending ? "user-check" : "pencil",
-          account.registrationPending ? `Tinjau pendaftaran ${account.fullName}` : `Edit akun ${account.fullName}`, { id: account.email })}
+          account.registrationPending ? `Tinjau pendaftaran ${account.fullName}` : `Edit akun ${account.fullName}`, { id: account.email || account.id })}
+          ${canReset ? iconAction("reset-password", "key", `Reset password ${account.fullName}`, { id: account.id }) : ""}
           ${deleteAction(account.email, account.id)}</div>`,
       ];
     });
@@ -171,21 +232,25 @@ function accountRows(data, role, status, query) {
   return { rows, total, empty };
 }
 
-function accountForm(data, address) {
-  const selected = data.accounts.find(({ email }) => email === address);
+function accountForm(data, reference) {
+  const selected = data.accounts.find((account) => account.email === reference || account.id === reference);
+  const address = selected?.email || (!selected && reference?.includes("@") ? reference : "");
   const pending = selected?.registrationPending;
   const rejected = selected?.registrationRejected;
   const reviewing = pending || rejected;
-  const roleChoices = reviewing ? [["bk", roles.bk]] : [["", "Pilih peran"], ...Object.entries(roles)];
+  const roleChoices = reviewing ? [[selected.role, roles[selected.role]]] : [["", "Pilih peran"], ...Object.entries(roles)];
   return `<form data-operation="account" data-id="${escapeHtml(selected?.id)}" class="workspace-form">
-    ${rejected ? "<p>Pendaftaran ini ditolak. Untuk menyetujuinya, pilih sekolah penugasan Guru BK.</p>"
-    : pending ? "<p>Pilih sekolah untuk memberi Guru BK akses ke ruang kerja sekolah tersebut.</p>" : ""}
-    <label>Email Google<input class="form-control" type="email" name="email" maxlength="254" required value="${escapeHtml(address)}"${address ? " readonly" : ""}></label>
+    ${rejected ? "<p>Pendaftaran ini ditolak. Untuk menyetujuinya, pilih sekolah penugasan lalu simpan.</p>"
+    : pending ? "<p>Tinjau data pendaftar lalu setujui untuk membuka akses masuk.</p>" : ""}
     <label>Nama<input class="form-control" name="fullName" required maxlength="120" value="${escapeHtml(selected?.fullName)}"></label>
-    <label>Peran<select class="form-control" name="role" required>${options(roleChoices, selected?.role || (address ? "student" : ""))}</select></label>
-    ${address ? "" : '<p class="workspace-meta" data-admin-email-note hidden>Tambahkan email admin ke daftar izin di spreadsheet sebelum menyimpan akun.</p>'}
+    <label>Peran<select class="form-control" name="role" required>${options(roleChoices, selected?.role || (reference ? "student" : ""))}</select></label>
+    <label data-account-email>Email Google Admin<input class="form-control" type="email" name="email" maxlength="254"
+      value="${escapeHtml(address)}"${selected ? " readonly" : ""}></label>
+    <p class="workspace-meta" data-admin-email-note hidden>Tambahkan email admin ke daftar izin di spreadsheet sebelum menyimpan akun.</p>
     <label data-account-school>Sekolah<select class="form-control" name="schoolId">${options([["", "Pilih sekolah"], ...schoolOptions(data.schools)], selected?.schoolId)}</select></label>
-    <label data-account-nis>NIS<input class="form-control" name="nis" maxlength="60" value="${escapeHtml(selected?.nis)}"></label>
+    <label data-account-nis>NIS<input class="form-control" name="nis" maxlength="30" value="${escapeHtml(selected?.nis)}"></label>
+    <label data-account-nip>NIP<input class="form-control" name="nip" maxlength="30" value="${escapeHtml(selected?.nip)}"></label>
+    <p class="workspace-meta" data-account-identifier-note>Siswa dan Guru BK masuk dengan NIS/NIP dan password. Isian identitas boleh dikosongkan agar pendaftar mengisinya sendiri.</p>
     ${reviewing ? '<input type="hidden" name="enabled" value="on">' : `<label class="workspace-check"><input type="checkbox" name="enabled" ${selected?.enabled !== false ? "checked" : ""}> Izinkan login</label>`}
     ${rejected ? '<input type="hidden" name="approveRejected" value="on">' : ""}
     <div class="workspace-actions">
@@ -198,11 +263,15 @@ function accountForm(data, address) {
 function accountFields(form) {
   const role = form.elements.role.value;
   const requiresSchool = role === "student" || role === "bk";
+  const isAdmin = role === "admin";
   form.querySelector("[data-account-school]").hidden = !requiresSchool;
   form.elements.schoolId.required = requiresSchool;
   form.querySelector("[data-account-nis]").hidden = role !== "student";
-  const adminEmailNote = form.querySelector("[data-admin-email-note]");
-  if (adminEmailNote) adminEmailNote.hidden = role !== "admin";
+  form.querySelector("[data-account-nip]").hidden = role !== "bk";
+  form.querySelector("[data-account-email]").hidden = !isAdmin;
+  form.elements.email.required = isAdmin;
+  form.querySelector("[data-admin-email-note]").hidden = !isAdmin;
+  form.querySelector("[data-account-identifier-note]").hidden = isAdmin;
 }
 
 function addSchoolOrClassFields(form) {
@@ -345,7 +414,7 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
     return !needle || fields.some((value) => String(value ?? "").toLocaleLowerCase("id-ID").includes(needle));
   };
   const matchesSearch = (student) => matchesQuery(search, student.fullName, student.email, student.nis);
-  const matchesTeacherSearch = (teacher) => matchesQuery(teacherSearch, teacher.fullName, teacher.email);
+  const matchesTeacherSearch = (teacher) => matchesQuery(teacherSearch, teacher.fullName, teacher.email, teacher.nip);
 
   actions.innerHTML = `<button type="button" class="icon-action-btn" data-action="refresh" aria-label="Muat ulang" title="Muat ulang">${icon("refresh")}</button>
     ${studentsView ? `<button type="button" class="btn btn-outline" data-action="export">${icon("download")}Ekspor</button>` : ""}
@@ -361,29 +430,34 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
     const students = data.students.filter(matchesSchool).filter(matchesClass).filter(matchesSearch);
     setCount(students.length, data.students.length, central ? "siswa" : "peserta didik");
     document.getElementById("directory-results").innerHTML = central
-      ? table(["Siswa", "Sekolah dan kelas", "Status sesi", "Progres", "Edit"],
+      ? table(["Siswa", "Sekolah dan kelas", "Status sesi", "Progres", "Password", "Edit"],
         students.map((student) => [
-          identity(student.fullName, student.nis ? `NIS ${student.nis}` : ""),
+          identity(student.fullName, [student.nis ? `NIS ${student.nis}` : "", student.email].filter(Boolean).join(", ")),
           identity(student.kelas, student.school),
           sessionStatus(student),
           `${student.focusCount} sesi, ${student.reflectionCount} refleksi<span class="workspace-meta">${student.rplCount}/4 indikator RPL</span>`,
+          passwordCell(student),
           iconAction("edit-class", "pencil", `Ubah kelas ${student.fullName}`, { id: student.id }),
         ]), "Tidak ada siswa dalam daftar ini.", "graduation-cap")
-      : table(["Peserta didik", "Kelas", "Aktivitas RPL", "Sesi fokus", "Privasi refleksi", "Status sesi"], students.map((student) => [
+      : table(["Peserta didik", "Kelas", "Aktivitas RPL", "Sesi fokus", "Privasi refleksi", "Status sesi", "Password", "Edit"], students.map((student) => [
         identity(student.fullName, student.email),
-        identity(student.kelas, student.nis ? `NIS ${student.nis}` : ""),
+        identity(student.kelas, student.nis ? `NIS ${student.nis}` : "NIS belum diisi"),
         identity(`${student.rplCount}/4`, student.rplCount >= 3 ? "Tercapai" : "Perlu pendampingan"),
         escapeHtml(student.focusCount),
         identity("Isi privat", `${student.reflectionCount} catatan`),
         sessionStatus(student),
+        passwordCell(student),
+        iconAction("edit-student", "pencil", `Ubah NIS dan kelas ${student.fullName}`, { id: student.id }),
       ]), "Tidak ada peserta didik yang cocok.", "graduation-cap");
   }
 
   function renderTeacherRows() {
     const teachers = data.teachers.filter(matchesSchool).filter(matchesTeacherSearch);
     setCount(teachers.length, data.teachers.length, "Guru BK");
-    document.getElementById("directory-results").innerHTML = table(["Guru BK", "Sekolah", "Status sesi"],
-      teachers.map((teacher) => [identity(teacher.fullName, teacher.email), escapeHtml(teacher.school), sessionStatus(teacher)]),
+    document.getElementById("directory-results").innerHTML = table(["Guru BK", "Sekolah", "Status sesi", "Password"],
+      teachers.map((teacher) => [identity(teacher.fullName,
+        [teacher.nip ? `NIP ${teacher.nip}` : "", teacher.email].filter(Boolean).join(", ")),
+        escapeHtml(teacher.school), sessionStatus(teacher), passwordCell(teacher)]),
       "Tidak ada guru BK dalam daftar ini.", "counselor");
   }
 
@@ -395,7 +469,7 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
 
   function render() {
     if (studentsView) {
-      content.innerHTML = `${central ? directoryFilters(data, school, grade, true, search) : `
+      content.innerHTML = `${registrationPanel(data.registrations)}${central ? directoryFilters(data, school, grade, true, search) : `
         <p class="workspace-note">${escapeHtml(data.schools[0]?.name)}: Ketercapaian RPL minimal 3 dari 4 aktivitas.</p>
         <div class="workspace-filters">
           <label>Cari peserta didik<input type="search" class="form-control" id="filter-student-search" value="${escapeHtml(search)}" placeholder="Nama, email, atau NIS"></label>
@@ -404,8 +478,8 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
         </div>`}<p id="directory-count" class="workspace-meta directory-count"></p><div id="directory-results" class="dashboard-panel"></div>`;
       renderStudentRows();
     } else if (section === "guru-bk") {
-      content.innerHTML = `<div class="workspace-filters">
-        <label>Cari Guru BK<input type="search" class="form-control" id="filter-teacher-search" value="${escapeHtml(teacherSearch)}" placeholder="Nama atau email"></label>
+      content.innerHTML = `${registrationPanel(data.registrations)}<div class="workspace-filters">
+        <label>Cari Guru BK<input type="search" class="form-control" id="filter-teacher-search" value="${escapeHtml(teacherSearch)}" placeholder="Nama, NIP, atau email"></label>
         <label for="filter-school">Sekolah<select class="form-control" id="filter-school">${options([["", "Semua sekolah"], ...schoolOptions(data.schools)], school)}</select></label>
       </div><p id="directory-count" class="workspace-meta directory-count"></p><div id="directory-results" class="dashboard-panel"></div>`;
       renderTeacherRows();
@@ -521,10 +595,49 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
         <label>Tambah kelas baru (opsional)<input class="form-control" name="newClassName" maxlength="80" placeholder="Contoh: XII IPA 1"></label>
         <button type="submit" class="btn btn-primary">Simpan perubahan</button>
       </form>`);
+    } else if (action === "approve-registration" || action === "reject-registration") {
+      if (busy) return;
+      const form = actionButton.form;
+      const accountId = id || form?.dataset.id;
+      if (!accountId) return;
+      if (action === "reject-registration") {
+        const accepted = await confirmDialog(content, {
+          title: "Tolak pendaftaran",
+          message: "Pengajuan akan dihapus dan pendaftar dapat mengajukan ulang. Lanjutkan?",
+          confirmLabel: "Tolak pendaftaran",
+          destructive: true,
+        });
+        if (!accepted) return;
+      }
+      await save(() => api(`staff/registrations/${encodeURIComponent(accountId)}/${action === "approve-registration" ? "approve" : "reject"}`,
+        "POST", {}), form?.closest("dialog"), actionButton);
+    } else if (action === "reset-password") {
+      if (busy) return;
+      const account = [...(data.students || []), ...(data.teachers || []), ...(data.accounts || [])]
+        .find((entry) => entry.id === id);
+      if (!account) return;
+      const accepted = await confirmDialog(content, {
+        title: "Reset password",
+        message: `Buat password sementara untuk ${account.fullName}? Semua sesi login akun ini akan diakhiri.`,
+        confirmLabel: "Reset password",
+      });
+      if (!accepted) return;
+      busy = true;
+      actionButton.disabled = true;
+      try {
+        const { temporaryPassword } = await api(`staff/accounts/${encodeURIComponent(id)}/reset-password`, "POST", {});
+        await refresh();
+        showTemporaryPassword(account.fullName, temporaryPassword);
+      } catch (error) {
+        showToast(error.message, "error");
+      } finally {
+        busy = false;
+        if (actionButton.isConnected) actionButton.disabled = false;
+      }
     } else if (action === "add-account" || action === "edit-account") {
-      const reviewing = data.accounts.some(({ email, registrationPending, registrationRejected }) =>
-        email === id && (registrationPending || registrationRejected));
-      const title = reviewing ? "Tinjau pendaftaran Guru BK" : id ? "Profil akun" : "Tambah akun";
+      const reviewing = data.accounts.some((account) => (account.email === id || account.id === id) &&
+        (account.registrationPending || account.registrationRejected));
+      const title = reviewing ? "Tinjau pendaftaran" : id ? "Profil akun" : "Tambah akun";
       showDialog(content, title, accountForm(data, id));
       accountFields(content.querySelector('form[data-operation="account"]'));
     } else if (action === "delete-account") {
@@ -540,19 +653,16 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
         const endpoint = id ? `central/accounts/${encodeURIComponent(id)}` : `central/accounts?email=${encodeURIComponent(email)}`;
         await save(() => api(endpoint, "DELETE"));
       }
-    } else if (action === "reject-registration") {
-      if (busy) return;
-      const form = actionButton.form;
-      const accountId = form.dataset.id;
-      if (await confirmDialog(content, {
-        title: "Tolak pendaftaran Guru BK",
-        message: "Pengajuan akan dihapus dari daftar akun. Pendaftar dapat mendaftar lagi dengan email yang sama.",
-        confirmLabel: "Tolak pendaftaran",
-        destructive: true,
-      })) {
-        await save(() => api(`central/accounts/${encodeURIComponent(accountId)}/reject-registration`, "POST", {}),
-          form.closest("dialog"), actionButton);
-      }
+    } else if (action === "edit-student") {
+      const selected = data.students.find((entry) => entry.id === id);
+      if (!selected) return;
+      const classes = data.classes.filter((entry) => entry.schoolId === selected.schoolId);
+      showDialog(content, "Data siswa", `<form class="workspace-form" data-operation="student" data-id="${escapeHtml(id)}">
+        <p>${identity(selected.fullName, selected.school)}</p>
+        <label>NIS<input class="form-control" name="nis" maxlength="30" value="${escapeHtml(selected.nis)}"></label>
+        <label>Kelas<select name="classId" class="form-control">${options([["", "Belum memiliki kelas"], ...schoolOptions(classes)], selected.classId || "")}</select></label>
+        <button class="btn btn-primary" type="submit">Simpan</button>
+      </form>`);
     } else if (action === "edit-class") {
       const selected = data.students.find((entry) => entry.id === id);
       const classes = data.classes.filter((entry) => entry.schoolId === selected.schoolId);
@@ -623,6 +733,9 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
         ...form, enabled: Boolean(form.enabled), approveRejected: form.approveRejected === "on",
       }),
       class: () => api(`central/students/${id}/class`, "PATCH", { classId: remove ? null : form.classId }),
+      student: () => bkApi(`bk/students/${encodeURIComponent(id)}`, "PATCH", {
+        ...(form.nis?.trim() ? { nis: form.nis.trim() } : {}), classId: form.classId || null,
+      }),
     };
     await save(writes[operation], dialog, event.submitter);
   });
