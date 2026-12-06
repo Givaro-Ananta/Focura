@@ -6,7 +6,7 @@ export const demoProfile = {
   sub: "focura-local-demo",
   email: "admin@focura.test",
   email_verified: true,
-  name: "Admin Central Demo",
+  name: "Admin Demo",
 };
 
 export const demoProfiles = {

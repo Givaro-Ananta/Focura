@@ -57,7 +57,7 @@ function fixture() {
     advance(seconds) { now += seconds * 1000; } };
 }
 
-test("Google login is for Admin Central only and requires a verified, allowlisted email", async () => {
+test("Google login is for Admin only and requires a verified, allowlisted email", async () => {
   const { service, emails, admin, actor, tables, student } = fixture();
   const newAdmin = { email: " ADMIN2@example.test ", email_verified: true, sub: "google-admin2" };
   await assert.rejects(service.startSession(newAdmin), { status: 403 });
@@ -113,7 +113,7 @@ test("Students register with NIS and password, then wait for Guru BK approval", 
   assert(!tables.Akun.some(({ id }) => id === rejected.id));
 });
 
-test("Guru BK register with NIP and need Admin Central approval", async () => {
+test("Guru BK register with NIP and need Admin approval", async () => {
   const { service, admin, teacher, tables, actor } = fixture();
   const input = { role: "bk", identifier: "198001012005011001", fullName: "Guru Baru", schoolId: "a", password: "rahasia-123" };
   await service.register(input);
@@ -162,7 +162,7 @@ test("Repeated wrong passwords lock the account temporarily", async () => {
   assert.equal((await service.context(session)).actor.id, student.id);
 });
 
-test("Guru BK reset student passwords and Admin Central resets Guru BK passwords", async () => {
+test("Guru BK reset student passwords and Admin resets Guru BK passwords", async () => {
   const { service, admin, teacher, student, stranger, tables, actor } = fixture();
   await service.requestPasswordReset({ role: "student", identifier: student.nis });
   await service.requestPasswordReset({ role: "student", identifier: "tidak-ada" });
@@ -207,7 +207,7 @@ test("Guru BK can assign NIS and class within their own school", async () => {
   await assert.rejects(service.updateStudent(access, student.id, { classId: "y" }), { status: 400 });
 });
 
-test("Admin Central creates Guru BK and student profiles without email and keeps identifiers unique", async () => {
+test("Admin creates Guru BK and student profiles without email and keeps identifiers unique", async () => {
   const { service, admin, student, tables, actor } = fixture();
   const access = await actor(admin);
   await service.saveAccount(access, { fullName: "Guru Lama", role: "bk", schoolId: "a", nip: "19700101" });
@@ -223,7 +223,7 @@ test("Admin Central creates Guru BK and student profiles without email and keeps
   assert.equal((await service.context(await service.startPasswordSession("bk", "19700101", "rahasia-123"))).actor.id, profile.id);
 });
 
-test("Admin Central can delete profiles while protecting administrator access", async () => {
+test("Admin can delete profiles while protecting administrator access", async () => {
   const { service, admin, student, emails, tables, actor } = fixture();
   const access = await actor(admin);
   const studentAccess = await actor(student);
@@ -485,7 +485,7 @@ test("BK summary uses separate survey and barrier sources and includes no indivi
   assert.doesNotMatch(JSON.stringify(summary), /Isi pribadi|a-1|siswa-a/i);
 });
 
-test("Admin Central can use Guru BK features within the selected school", async () => {
+test("Admin can use Guru BK features within the selected school", async () => {
   const { admin, teacher, student, service, actor } = fixture();
   const [central, bk, pupil] = await Promise.all([actor(admin), actor(teacher), actor(student)]);
   await assert.rejects(service.bkStudents(central), { status: 403 });

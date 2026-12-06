@@ -60,7 +60,7 @@ export default function PrivacyPage() {
         <section className="privacy-section">
           <h2>5. Pembaruan Data atau Pencabutan Akses</h2>
           <p>
-            Pengguna dapat menghubungi Guru BK atau Admin sekolah untuk memperbarui profil akun, menonaktifkan
+            Pengguna dapat menghubungi Guru BK atau Admin untuk memperbarui profil akun, menonaktifkan
             akses, atau meminta penghapusan catatan belajar sesuai kebijakan sekolah.
           </p>
         </section>

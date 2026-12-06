@@ -101,7 +101,7 @@ test("Student workbook export handles missing NIS and sanitizes unsafe filename 
   } };
   try {
     exportStudentWorkbook(
-      { fullName: "Admin / Uji: 1", kelas: "Pratinjau Admin Central", email: "admin@focura.test" },
+      { fullName: "Admin / Uji: 1", kelas: "Pratinjau Admin", email: "admin@focura.test" },
       { tasks: [], focusSessions: [], reflections: [], selectedBarriers: [] }
     );
     assert.equal(saves.length, 1);

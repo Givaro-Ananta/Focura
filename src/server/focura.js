@@ -94,7 +94,7 @@ function sameIdentifier(entry, role, code) {
 }
 
 function checkTeacherRegistration(account) {
-  requireValue(!account?.registrationRejected, "Pendaftaran Guru BK ditolak oleh Admin Central.", 403, "RegistrationRejected");
+  requireValue(!account?.registrationRejected, "Pendaftaran Guru BK ditolak oleh Admin.", 403, "RegistrationRejected");
 }
 
 function liveSession(session, now) {
@@ -270,12 +270,12 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
     const [allowed, { Akun }] = await Promise.all([store.emails(), store.read("Akun")]);
     const account = Akun.find((entry) => entry.email === email);
     const linked = Akun.find((entry) => entry.googleSub === profile.sub);
-    requireValue(!linked || linked.id === account?.id, "Hubungi Master Admin untuk memperbarui email akun.", 403);
+    requireValue(!linked || linked.id === account?.id, "Hubungi Admin untuk memperbarui email akun.", 403);
     requireValue(!account?.googleSub || account.googleSub === profile.sub, "Akses akun tidak tersedia.", 403);
     requireValue(!account || account.role === "admin" || demo, "Akun ini masuk dengan NIS/NIP dan password.", 403, "PasswordLoginOnly");
     checkTeacherRegistration(account);
     requireValue(!account?.registrationPending, "Pendaftaran menunggu persetujuan.", 409);
-    requireValue(allowed.has(email), "Email belum diizinkan Master Admin.", 403);
+    requireValue(allowed.has(email), "Email belum diizinkan Admin.", 403);
     if (!account && email === master) {
       return { id: randomUUID(), email, role: "admin", enabled: true, fullName: profile.name || email };
     }
@@ -514,9 +514,9 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
           requireValue(!existing.passwordHash && !existing.registrationPending,
             `${label} sudah terdaftar. Silakan masuk, atau gunakan Lupa password jika perlu.`, 409);
           requireValue(existing.enabled !== false && !existing.registrationRejected,
-            "Akun ini dinonaktifkan. Hubungi Guru BK atau Admin Central.", 403);
+            "Akun ini dinonaktifkan. Hubungi Guru BK atau Admin.", 403);
           requireValue(!existing.schoolId || existing.schoolId === input.schoolId,
-            `${label} ini sudah terdata di sekolah lain. Hubungi Guru BK atau Admin Central.`, 409);
+            `${label} ini sudah terdata di sekolah lain. Hubungi Guru BK atau Admin.`, 409);
           await store.write([["Akun", { ...existing, schoolId: input.schoolId, passwordHash: await hashPassword(input.password),
             mustChangePassword: false, registrationPending: true, claimed: true }]]);
           return;
@@ -642,7 +642,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
         }
         requireValue(!account.registrationPending, "Pendaftaranmu menunggu persetujuan.", 409, "RegistrationPending");
         requireValue(account.enabled && !account.registrationRejected && account.schoolId,
-          "Akses akun tidak tersedia. Hubungi Guru BK atau Admin Central.", 403, "AccessDisabled");
+          "Akses akun tidak tersedia. Hubungi Guru BK atau Admin.", 403, "AccessDisabled");
         const session = { id: randomUUID(), accountId: account.id, startedAt: time, expiresAt: time + SESSION_AGE * 1000 };
         const { resetRequestedAt, ...current } = account;
         await store.write([["Akun", { ...current, failedAttempts: 0, lockedUntil: 0, lastLoginAt: time }], ["Sesi", session]]);
@@ -660,7 +660,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
         requireValue(id || !account, "Email sudah memiliki profil akun. Muat ulang daftar akun.", 409);
         const email = account?.email ?? emailWithoutProfile;
         requireValue(account ? !email || validEmail(email) : validEmail(email), "Email tidak valid.");
-        requireValue(!protectedAccountEmails(access).includes(email) && account?.id !== access.actor.id, "Akun sendiri dan akun Master Admin dilindungi.", 403);
+        requireValue(!protectedAccountEmails(access).includes(email) && account?.id !== access.actor.id, "Akun sendiri dan akun Admin dilindungi.", 403);
         if (email) await store.removeEmail(email);
         if (!account) return;
         await store.write([["Akun", account, "delete"], ...revoke(Sesi, id)]);
@@ -727,8 +727,8 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
         const role = input.role ?? previous?.role;
         requireValue(ROLES.includes(role), "Peran tidak valid.");
         const email = previous?.email || emailAddress(input.email);
-        requireValue(role === "admin" ? validEmail(email) : !email || validEmail(email), "Masukkan alamat email Google yang valid untuk Admin Central.");
-        requireValue(previous || !email || email !== master, "Akun Master Admin dibuat melalui login Google.", 403);
+        requireValue(role === "admin" ? validEmail(email) : !email || validEmail(email), "Masukkan alamat email Google yang valid untuk Admin.");
+        requireValue(previous || !email || email !== master, "Akun Admin dibuat melalui login Google.", 403);
         requireValue(!email || !Akun.some((entry) => entry.id !== id && entry.email === email), "Profil email sudah ada.", 409);
         const fullName = text(input.fullName ?? previous?.fullName, 120);
         requireValue(previous || role !== "admin" || emails.has(email), "Tambahkan email di spreadsheet untuk peran ini.");
@@ -772,7 +772,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
       const owner = learningOwner(access, preview);
       const { Kelas = [], Belajar } = await store.read("Belajar", ...(preview ? [] : ["Kelas"]));
       const grade = Kelas.find((entry) => entry.id === access.actor.classId && entry.schoolId === access.actor.schoolId);
-      return { kelas: preview ? "Pratinjau Admin Central" : grade?.name || "Belum Memiliki Kelas",
+      return { kelas: preview ? "Pratinjau Admin" : grade?.name || "Belum Memiliki Kelas",
         data: learningData(Belajar.filter((entry) => entry.owner === owner), now()) };
     },
 
