@@ -867,7 +867,7 @@ label,
 .auth-label-row {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 4px;
   margin-bottom: 6px;
 }
 
@@ -903,6 +903,7 @@ label,
 }
 
 .auth-hint-trigger .ui-icon {
+  display: block;
   width: 15px;
   height: 15px;
 }
@@ -1251,22 +1252,7 @@ textarea.form-control {
   resize: vertical;
 }
 
-.form-control:hover:not(:disabled, [readonly], a,
-button,
-summary,
-[role="button"],
-[role="tab"],
-[role="option"],
-[role="combobox"],
-input,
-select,
-textarea,
-label,
-.auth-logo-row {
-  -webkit-tap-highlight-color: transparent;
-}
-
-:focus-visible, [aria-disabled="true"], [aria-expanded="true"]) {
+.form-control:hover:not(:disabled, [readonly], :focus-visible, [aria-disabled="true"], [aria-expanded="true"]) {
   border-color: color-mix(in srgb, var(--control-border) 55%, var(--text-muted));
 }
 
@@ -1513,38 +1499,8 @@ select.form-control {
   font-weight: 700;
 }
 
-.nav-itema,
-button,
-summary,
-[role="button"],
-[role="tab"],
-[role="option"],
-[role="combobox"],
-input,
-select,
-textarea,
-label,
-.auth-logo-row {
-  -webkit-tap-highlight-color: transparent;
-}
-
-:focus-visible,
-.workspace-nav aa,
-button,
-summary,
-[role="button"],
-[role="tab"],
-[role="option"],
-[role="combobox"],
-input,
-select,
-textarea,
-label,
-.auth-logo-row {
-  -webkit-tap-highlight-color: transparent;
-}
-
-:focus-visible,
+.nav-item:focus-visible,
+.workspace-nav a:focus-visible,
 .workspace-nav-parent:focus-visible {
   outline-offset: -2px;
 }
@@ -3456,7 +3412,7 @@ th {
   .auth-hint-trigger {
     min-width: 44px;
     min-height: 44px;
-    margin: -13px -10px;
+    margin: -13px -13px -13px -11px;
   }
 }
 
