@@ -2,7 +2,7 @@
 // adalah DRAF awal yang wajib ditinjau dan disahkan oleh pihak sekolah serta penasihat
 // hukum / pelindungan data (UU No. 27 Tahun 2022) sebelum digunakan di produksi.
 
-export const CONSENT_VERSION = "1.0.0";
+export const CONSENT_VERSION = "1.1.0";
 
 export const CONSENT_ITEMS = [
   {
@@ -17,7 +17,7 @@ export const CONSENT_ITEMS = [
     required: true,
     label: "Pemahaman akses data oleh sekolah dan privasi catatan",
     description:
-      "Saya memahami bahwa Guru BK di sekolah saya dan Admin dapat melihat identitas akun, status login, jumlah tugas selesai, jumlah sesi fokus, ketercapaian aktivitas RPL, jumlah refleksi, serta rekap hambatan sekolah secara gabungan. Isi catatan refleksi belajar saya dan rincian teks tugas tetap bersifat pribadi dan tidak ditampilkan di dashboard Guru BK maupun Admin.",
+      "Saya memahami bahwa Guru BK di sekolah saya dan Admin dapat melihat identitas akun, status login, jumlah tugas selesai, jumlah sesi fokus, ketercapaian aktivitas RPL, dan jumlah refleksi untuk keperluan layanan pendampingan belajar individual. Isi catatan refleksi belajar saya dan rincian teks tugas tetap bersifat pribadi dan tidak ditampilkan di dashboard Guru BK maupun Admin.",
   },
   {
     id: "usage_rules",
@@ -31,7 +31,7 @@ export const CONSENT_ITEMS = [
     required: false,
     label: "Penggunaan data teranonimkan untuk evaluasi sekolah",
     description:
-      "Saya mengizinkan data aktivitas belajar yang telah dianonimkan (tanpa nama dan NIS) digunakan untuk evaluasi dan peningkatan layanan Bimbingan dan Konseling di sekolah.",
+      "Saya mengizinkan data aktivitas belajar saya yang telah dianonimkan (tanpa nama dan NIS) dimasukkan ke statistik evaluasi gabungan, distribusi hambatan belajar, dan ekspor rekap evaluasi layanan Bimbingan dan Konseling sekolah.",
   },
   {
     id: "parental_notice",
@@ -55,7 +55,7 @@ export const PRIVACY_POLICY_PLACEHOLDER = {
     },
     {
       heading: "2. Batas akses dan kerahasiaan",
-      body: "Isi catatan refleksi belajar bersifat pribadi bagi pemilik akun. Guru BK di sekolah penugasan dan Admin hanya melihat status login, jumlah tugas selesai, jumlah sesi fokus, indikator aktivitas RPL, jumlah refleksi, serta ringkasan hambatan secara agregat.",
+      body: "Isi catatan refleksi belajar bersifat pribadi bagi pemilik akun. Guru BK di sekolah penugasan dan Admin hanya melihat status login, jumlah tugas selesai, jumlah sesi fokus, indikator aktivitas RPL, dan jumlah refleksi untuk layanan pendampingan individual. Statistik evaluasi gabungan serta distribusi hambatan sekolah hanya menyertakan siswa yang memberi izin evaluasi teranonimkan.",
     },
     {
       heading: "3. Konsultasi Guru BK",

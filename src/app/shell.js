@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import Script from "next/script";
-import { getHomePath, getNextOnboardingStep, ONBOARDING_ROUTES } from "../constants/onboarding.js";
+import { getPageGuardRedirect } from "../server/guards.js";
 import { createAuthOptions } from "../server/auth.js";
 import { demoEnabled } from "../server/demo.js";
 import Initialize from "./initialize.js";
@@ -11,15 +11,8 @@ import Initialize from "./initialize.js";
 export default async function FocuraShell({ workspace, section, adminLogin = false }) {
   const session = process.env.NEXTAUTH_SECRET ? await getServerSession(createAuthOptions()) : null;
   const user = session?.user;
-  if (user && !user.mustChangePassword) {
-    const nextStep = getNextOnboardingStep(user);
-    if (nextStep === ONBOARDING_ROUTES.welcome || nextStep === ONBOARDING_ROUTES.consent) {
-      redirect(nextStep);
-    }
-    if (adminLogin) {
-      redirect(nextStep === ONBOARDING_ROUTES.tutorial ? getHomePath(user) : nextStep);
-    }
-  }
+  const guardRedirect = getPageGuardRedirect(user, { workspace, section, adminLogin });
+  if (guardRedirect) redirect(guardRedirect);
   const oauthTesting = process.env.NODE_ENV !== "production" && !demoEnabled && !["0", "false", "production"].includes(
     String(process.env.FOCURA_OAUTH_TESTING ?? "1").trim().toLowerCase(),
   );

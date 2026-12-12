@@ -394,6 +394,9 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
     }
     if (page === "ringkasan") return { stats: statistics() };
 
+    // KEBIJAKAN: Daftar siswa individual untuk layanan BK (nama, NIS, status, progres) tetap ditampilkan
+    // berdasarkan persetujuan wajib akses guru/BK (data_visibility), bukan persetujuan opsional evaluasi teranonimkan.
+    // Perlu ditinjau pihak sekolah dan hukum sebelum produksi.
     const learningByOwner = Map.groupBy(Belajar, (entry) => entry.owner);
     const rows = members.filter((entry) => entry.role === "student" ? includeStudents : includeTeachers).map((entry) => {
       const { id, fullName, email, schoolId, classId, nis, nip, lastLoginAt, resetRequestedAt } = entry;
@@ -426,12 +429,13 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
 
     async bkSummary(access, requestedSchoolId) {
       const schoolId = bkSchoolId(access, requestedSchoolId);
-      const { Sekolah, Belajar, Angket } = await store.read("Sekolah", "Belajar", "Angket");
+      const { Sekolah, Belajar, Angket, Consents = [] } = await store.read("Sekolah", "Belajar", "Angket", "Consents");
       const school = Sekolah.find(({ id }) => id === schoolId);
       requireValue(school, "Sekolah tidak ditemukan.", 404);
-      const ids = new Set(access.accounts.filter((account) => account.role === "student" && account.schoolId === schoolId && !account.registrationPending).map(({ id }) => id));
-      const learning = Map.groupBy(Belajar.filter(({ owner }) => ids.has(owner)), ({ owner }) => owner);
-      const totals = { students: ids.size, activeLearners: 0, rplAchieved: 0, doneTasks: 0, focusCount: 0, reflectionCount: 0 };
+      const allIds = new Set(access.accounts.filter((account) => account.role === "student" && account.schoolId === schoolId && !account.registrationPending).map(({ id }) => id));
+      const consentedIds = new Set([...allIds].filter((id) => latestConsentFor(Consents, id)?.consent_items?.anonymized_evaluation === true));
+      const learning = Map.groupBy(Belajar.filter(({ owner }) => consentedIds.has(owner)), ({ owner }) => owner);
+      const totals = { students: allIds.size, activeLearners: 0, rplAchieved: 0, doneTasks: 0, focusCount: 0, reflectionCount: 0 };
       const barriers = Object.fromEntries(BARRIERS.map((id) => [id, 0]));
       let barrierRespondents = 0;
       for (const records of learning.values()) {
@@ -448,7 +452,15 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
       for (const { answers } of responses) {
         for (const key of Object.keys(survey)) survey[key][answers[key] - 1]++;
       }
-      return { school: school.name, totals, barriers, barrierRespondents, survey, surveyRespondents: responses.length };
+      return {
+        school: school.name,
+        totals,
+        barriers,
+        barrierRespondents,
+        survey,
+        surveyRespondents: responses.length,
+        evaluationConsent: { consented: consentedIds.size, total: allIds.size },
+      };
     },
 
     importSurvey(access, { rows, preview = false }, requestedSchoolId) {

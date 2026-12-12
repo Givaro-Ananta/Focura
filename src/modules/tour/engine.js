@@ -1,3 +1,4 @@
+import { hasValidConsent } from "../../constants/consent.js";
 import { getHomePath, getNextOnboardingStep, safeReturnPath } from "../../constants/onboarding.js";
 import { getTourStepsForUser } from "../../constants/tour-steps.js";
 import { api } from "../../services/auth.js";
@@ -680,7 +681,7 @@ export function resumeOrStartTourForUser(user) {
     startInteractiveTour({ user, resume: true });
     return true;
   }
-  if (!user.tutorial_completed_at && !user.tutorial_hidden && user.welcome_seen_at) {
+  if (!user.tutorial_completed_at && !user.tutorial_hidden && user.welcome_seen_at && hasValidConsent(user)) {
     startInteractiveTour({ user, source: "onboarding", stepIndex: 0 });
     return true;
   }

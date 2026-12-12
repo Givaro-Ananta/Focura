@@ -1,9 +1,9 @@
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
-import { hasValidConsent } from "../../constants/consent.js";
-import { getHomePath, isTutorialPending, safeReturnPath } from "../../constants/onboarding.js";
+import { getHomePath, safeReturnPath } from "../../constants/onboarding.js";
 import { getTourStepsForUser } from "../../constants/tour-steps.js";
 import { createAuthOptions } from "../../server/auth.js";
+import { getPageGuardRedirect } from "../../server/guards.js";
 import LaunchTour from "./launch-tour.js";
 
 export const dynamic = "force-dynamic";
@@ -17,12 +17,11 @@ export default async function TutorialPage({ searchParams }) {
   const session = process.env.NEXTAUTH_SECRET ? await getServerSession(createAuthOptions()) : null;
   const user = session?.user;
   if (!user) redirect("/");
-  if (user.mustChangePassword) redirect(getHomePath(user));
-  if (!user.welcome_seen_at) redirect("/selamat-datang");
-  if (!isTutorialPending(user) && !hasValidConsent(user)) redirect("/persetujuan");
+  const guardRedirect = getPageGuardRedirect(user, { page: "tutorial" });
+  if (guardRedirect) redirect(guardRedirect);
 
   const steps = getTourStepsForUser(user);
-  if (!steps.length) redirect(hasValidConsent(user) ? getHomePath(user) : "/persetujuan");
+  if (!steps.length) redirect(getHomePath(user));
 
   const query = await searchParams;
   const fromSidebar = query?.sumber === "sidebar";

@@ -468,6 +468,10 @@ test("BK summary uses separate survey and barrier sources and includes no indivi
   await assert.rejects(service.bkSummary(central), { status: 403 });
   assert.throws(() => service.importSurvey(own, { rows }), { status: 403 });
   assert.deepEqual((await service.dashboard(bk, null, "siswa")).classes.map(({ id }) => id), ["x"]);
+  await service.saveConsent(own, {
+    version: CONSENT_VERSION,
+    items: { data_processing: true, data_visibility: true, usage_rules: true, anonymized_evaluation: true, parental_notice: true },
+  });
   await service.updateLearning(own, { action: "saveBarriers", barrierIds: ["hp", "lingkungan", "lingkungan", "materi"] });
   await service.updateLearning(other, { action: "saveBarriers", barrierIds: ["waktu"] });
   await assert.rejects(service.updateLearning(own, { action: "saveBarriers", barrierIds: ["private"] }), { status: 400 });
@@ -538,6 +542,10 @@ test("Admin student preview keeps test activity separate from private student da
 test("Focus timer survives reads and retries, validates elapsed time and groups real completions in Jakarta", async () => {
   const { service, actor, student, stranger, teacher, advance, tables } = fixture();
   const [own, other, bk] = await Promise.all([student, stranger, teacher].map(actor));
+  await service.saveConsent(own, {
+    version: CONSENT_VERSION,
+    items: { data_processing: true, data_visibility: true, usage_rules: true, anonymized_evaluation: true, parental_notice: true },
+  });
   const initial = (await service.learning(own)).data;
   assert.equal(initial.activity.length, 7);
   assert(initial.activity.every(({ active }) => !active));
@@ -593,7 +601,7 @@ test("welcome_seen_at resets on every new login while tutorial fields persist pe
   const welcomed = await service.markWelcomeSeen(studentAccess);
   assert.match(welcomed.welcome_seen_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   assert.equal(tables.Akun.find(({ id }) => id === student.id).welcome_seen_at, welcomed.welcome_seen_at);
-  assert.equal(getNextOnboardingStep(welcomed), "/tutorial");
+  assert.equal(getNextOnboardingStep(welcomed), "/persetujuan");
 
   // Di dalam sesi yang sama, markWelcomeSeen bersifat idempoten
   advance(120);
@@ -602,15 +610,7 @@ test("welcome_seen_at resets on every new login while tutorial fields persist pe
   const repeatedWelcome = await service.markWelcomeSeen(sameSessionAccess);
   assert.equal(repeatedWelcome.welcome_seen_at, welcomed.welcome_seen_at);
 
-  await assert.rejects(service.updateTutorial(sameSessionAccess, { hidden: "yes" }), { status: 400 });
-
-  // Lewati / selesai tanpa menyembunyikan permanen -> lanjut ke /persetujuan
-  const skipped = await service.updateTutorial(sameSessionAccess, { hidden: false });
-  assert.match(skipped.tutorial_completed_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
-  assert.equal(skipped.tutorial_hidden, false);
-  assert.equal(getNextOnboardingStep(skipped), "/persetujuan");
-
-  // Selesaikan persetujuan -> lanjut ke Beranda
+  // Selesaikan persetujuan terlebih dahulu -> lanjut ke /tutorial
   const consented = await service.saveConsent(await service.context(firstSession), {
     version: CONSENT_VERSION,
     items: {
@@ -621,7 +621,16 @@ test("welcome_seen_at resets on every new login while tutorial fields persist pe
       parental_notice: true,
     },
   });
-  assert.equal(getNextOnboardingStep(consented), "/");
+  assert.equal(getNextOnboardingStep(consented), "/tutorial");
+
+  const afterConsentAccess = await service.context(firstSession);
+  await assert.rejects(service.updateTutorial(afterConsentAccess, { hidden: "yes" }), { status: 400 });
+
+  // Lewati / selesai tanpa menyembunyikan permanen -> lanjut ke Beranda
+  const skipped = await service.updateTutorial(afterConsentAccess, { hidden: false });
+  assert.match(skipped.tutorial_completed_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  assert.equal(skipped.tutorial_hidden, false);
+  assert.equal(getNextOnboardingStep(skipped), "/");
 
   // Login baru selalu menampilkan /selamat-datang lagi, lalu langsung ke Beranda karena tutorial & persetujuan sudah selesai
   advance(60);
@@ -647,14 +656,14 @@ test("welcome_seen_at resets on every new login while tutorial fields persist pe
 
   const bkSession = await login(teacher);
   const bkWelcomed = await service.markWelcomeSeen(await service.context(bkSession));
-  assert.equal(getNextOnboardingStep(bkWelcomed), "/tutorial");
-  const bkDone = await service.updateTutorial(await service.context(bkSession), { hidden: false });
-  assert.equal(getNextOnboardingStep(bkDone), "/persetujuan");
+  assert.equal(getNextOnboardingStep(bkWelcomed), "/persetujuan");
   const bkConsented = await service.saveConsent(await service.context(bkSession), {
     version: CONSENT_VERSION,
     items: { data_processing: true, data_visibility: true, usage_rules: true, anonymized_evaluation: true },
   });
-  assert.equal(getNextOnboardingStep(bkConsented), "/bk");
+  assert.equal(getNextOnboardingStep(bkConsented), "/tutorial");
+  const bkDone = await service.updateTutorial(await service.context(bkSession), { hidden: false });
+  assert.equal(getNextOnboardingStep(bkDone), "/bk");
 
   const adminSession = await login(admin);
   const adminWelcomed = await service.markWelcomeSeen(await service.context(adminSession));
@@ -771,7 +780,11 @@ test("getNextOnboardingStep and safeReturnPath enforce onboarding sequence and s
 
   assert.equal(getNextOnboardingStep({ role: "student", welcome_seen_at: null }, fullRoutes), "/selamat-datang");
   assert.equal(
-    getNextOnboardingStep({ role: "student", welcome_seen_at: "2026-12-12T08:00:00.000Z", tutorial_completed_at: null, tutorial_hidden: false }, fullRoutes),
+    getNextOnboardingStep({ role: "student", welcome_seen_at: "2026-12-12T08:00:00.000Z", tutorial_completed_at: null, tutorial_hidden: false, consent_accepted_at: null }, fullRoutes),
+    "/persetujuan",
+  );
+  assert.equal(
+    getNextOnboardingStep({ role: "student", welcome_seen_at: "2026-12-12T08:00:00.000Z", tutorial_completed_at: null, tutorial_hidden: false, consent_version: CONSENT_VERSION, consent_accepted_at: "2026-12-12T08:01:00.000Z" }, fullRoutes),
     "/tutorial",
   );
   assert.equal(
@@ -783,16 +796,16 @@ test("getNextOnboardingStep and safeReturnPath enforce onboarding sequence and s
     "/persetujuan",
   );
   assert.equal(
-    getNextOnboardingStep({ role: "student", welcome_seen_at: "2026-12-12T08:00:00.000Z", tutorial_completed_at: "2026-12-12T08:01:00.000Z", tutorial_hidden: true, consent_accepted_at: "2026-12-12T08:05:00.000Z" }, fullRoutes),
+    getNextOnboardingStep({ role: "student", welcome_seen_at: "2026-12-12T08:00:00.000Z", tutorial_completed_at: "2026-12-12T08:01:00.000Z", tutorial_hidden: true, consent_version: CONSENT_VERSION, consent_accepted_at: "2026-12-12T08:05:00.000Z" }, fullRoutes),
     "/",
   );
   assert.equal(
     getNextOnboardingStep({ role: "student", welcome_seen_at: "2026-12-12T08:00:00.000Z", tutorial_completed_at: null, tutorial_hidden: false }),
-    "/tutorial",
+    "/persetujuan",
   );
   assert.equal(
-    getNextOnboardingStep({ role: "student", welcome_seen_at: "2026-12-12T08:00:00.000Z", tutorial_completed_at: "2026-12-12T08:01:00.000Z", tutorial_hidden: false, consent_accepted_at: null }),
-    "/persetujuan",
+    getNextOnboardingStep({ role: "student", welcome_seen_at: "2026-12-12T08:00:00.000Z", tutorial_completed_at: null, tutorial_hidden: false, consent_version: CONSENT_VERSION, consent_accepted_at: "2026-12-12T08:01:00.000Z" }),
+    "/tutorial",
   );
   assert.equal(
     getNextOnboardingStep({ role: "student", welcome_seen_at: "2026-12-12T08:00:00.000Z", tutorial_completed_at: "2026-12-12T08:01:00.000Z", tutorial_hidden: false, consent_version: CONSENT_VERSION, consent_accepted_at: "2026-12-12T08:02:00.000Z" }),

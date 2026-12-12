@@ -1,7 +1,7 @@
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import { CONSENT_VERSION, hasValidConsent } from "../../constants/consent.js";
-import { getHomePath, safeReturnPath } from "../../constants/onboarding.js";
+import { getHomePath, getNextOnboardingStep, safeReturnPath } from "../../constants/onboarding.js";
 import { createAuthOptions, focura } from "../../server/auth.js";
 import ConsentForm from "./consent-form.js";
 import ConsentHistory from "./consent-history.js";
@@ -24,7 +24,7 @@ export default async function PersetujuanPage({ searchParams }) {
   const viewHistory = query?.riwayat === "1";
 
   if (hasValidConsent(user)) {
-    if (!viewHistory) redirect(getHomePath(user));
+    if (!viewHistory) redirect(getNextOnboardingStep(user));
     const { consents } = await focura.listConsents({ actor: user });
     const returnTo = safeReturnPath(query?.kembali, getHomePath(user));
     return <ConsentHistory user={user} consents={consents} returnTo={returnTo} />;

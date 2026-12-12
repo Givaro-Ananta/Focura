@@ -1,7 +1,8 @@
 import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
-import { getHomePath, getNextOnboardingStep, ONBOARDING_ROUTES } from "../../constants/onboarding.js";
+import { getHomePath } from "../../constants/onboarding.js";
 import { createAuthOptions, focura } from "../../server/auth.js";
+import { getPageGuardRedirect } from "../../server/guards.js";
 import ProfileView from "./profile-view.js";
 
 export const dynamic = "force-dynamic";
@@ -37,12 +38,8 @@ export default async function ProfilPage() {
   const session = process.env.NEXTAUTH_SECRET ? await getServerSession(createAuthOptions()) : null;
   const user = session?.user;
   if (!user) redirect("/");
-  if (user.mustChangePassword) redirect(getHomePath(user));
-
-  const nextStep = getNextOnboardingStep(user);
-  if (nextStep === ONBOARDING_ROUTES.welcome || nextStep === ONBOARDING_ROUTES.consent) {
-    redirect(nextStep);
-  }
+  const guardRedirect = getPageGuardRedirect(user, { page: "profil" });
+  if (guardRedirect) redirect(guardRedirect);
 
   const details = await loadProfileDetails(user);
   return (

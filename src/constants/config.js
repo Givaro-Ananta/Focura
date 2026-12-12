@@ -7,6 +7,7 @@
 export const APP_CONFIG = {
   appName: "Focura — Ruang Fokus",
   subtitle: "Media Bimbingan & Konseling Konsentrasi Belajar Siswa SMA",
+  // DEMO: satu URL global untuk semua sekolah. Sebelum produksi multi-sekolah, pindahkan ke konfigurasi per sekolah (lihat F-01 di AUDIT_LOGIKA.md). Formulir ini dapat menampung keluhan sensitif siswa; jangan dipakai untuk data siswa nyata.
   consultationFormUrl: "https://forms.gle/SNFh7o8WdDHCGU8XA",
   defaultModules: [
     {

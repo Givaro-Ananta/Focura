@@ -61,13 +61,16 @@ export async function setupBkPage(section, { content, feedback, actions, bkApi, 
     content.setAttribute("aria-busy", "true");
     try {
       const summary = await bkApi("bk/summary");
-      const { school, totals } = summary;
+      const { school, totals, evaluationConsent } = summary;
+      const consentNote = evaluationConsent
+        ? `<p class="workspace-meta">Statistik evaluasi hanya mencakup siswa yang memberi izin (${esc(evaluationConsent.consented)} dari ${esc(evaluationConsent.total)} siswa).</p>`
+        : "";
       const home = `<div data-tour="bk-beranda-summary">${totalsList([["Peserta didik", totals.students], ["Siswa dengan aktivitas RPL", totals.activeLearners], ["Mencapai minimal 3 dari 4 aktivitas RPL", totals.rplAchieved]])}</div>
         <section class="card dashboard-fill"><h2 class="panel-title">Aktivitas pendampingan</h2>
           <p class="panel-description">${totals.activeLearners ? `${esc(totals.focusCount)} sesi fokus, ${esc(totals.doneTasks)} tugas selesai, dan ${esc(totals.reflectionCount)} refleksi tercatat.` : "Belum ada aktivitas belajar yang tercatat di sekolah penugasan."}</p>
           <div class="workspace-actions"><a class="btn btn-primary" href="${esc(workspacePath("siswa"))}">Lihat peserta didik</a><a class="btn btn-outline" href="${esc(workspacePath("pemantauan"))}">Buka pemantauan</a></div>
         </section>`;
-      content.innerHTML = `<p class="workspace-note">${esc(school)}</p>${section === "pemantauan" ? monitoring(summary, workspacePath("database")) : home}`;
+      content.innerHTML = `<p class="workspace-note">${esc(school)}</p>${consentNote}${section === "pemantauan" ? monitoring(summary, workspacePath("database")) : home}`;
       setFeedback(feedback, "");
     } catch (error) {
       showToast(error.message, "error");

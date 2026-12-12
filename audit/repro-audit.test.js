@@ -106,59 +106,7 @@ function createFixture({ ioDelayMs = 0 } = {}) {
   };
 }
 
-test("[F-01] Konsultasi Guru BK memakai satu URL Google Forms hardcoded untuk semua sekolah", () => {
-  assert.equal(typeof APP_CONFIG.consultationFormUrl, "string");
-  assert.match(APP_CONFIG.consultationFormUrl, /^https:\/\/forms\.gle\//);
-  assert.equal("consultationFormUrl" in createFixture().tables.Sekolah[0], false);
-});
-
-test("[F-02] Guard persetujuan API dan halaman dapat dilewati selama isTutorialPending bernilai true", async () => {
-  const { service, login, bkA } = createFixture();
-  const { ctx } = await login(bkA);
-
-  // Guru BK baru belum menyetujui persetujuan, tetapi tutorial belum selesai/disembunyikan
-  assert.equal(hasValidConsent(ctx.actor), false);
-  assert.equal(isTutorialPending(ctx.actor), true);
-
-  // Kondisi di src/app/api/[...focura]/route.js:109-113:
-  const allowTutorialRead = "GET" === "GET" && isTutorialPending(ctx.actor);
-  assert.equal(allowTutorialRead, true, "Guard API mengizinkan GET /api/bk/students sebelum persetujuan");
-
-  // Kondisi di src/app/shell.js:15-18 dan src/app/profil/page.js:20-23 setelah welcome_seen_at terisi:
-  const afterWelcome = await service.markWelcomeSeen(ctx);
-  const nextStep = getNextOnboardingStep(afterWelcome);
-  assert.equal(nextStep, ONBOARDING_ROUTES.tutorial);
-  assert.equal(nextStep === ONBOARDING_ROUTES.welcome || nextStep === ONBOARDING_ROUTES.consent, false,
-    "Shell dan /profil tidak mengarahkan ke /persetujuan selama tutorial pending");
-});
-
-test("[F-03] Menolak persetujuan opsional anonymized_evaluation tetap memasukkan data siswa ke bkSummary", async () => {
-  const { service, login, studentA, bkA } = createFixture();
-  const stu = await login(studentA);
-  const bk = await login(bkA);
-
-  // Siswa menyetujui butir wajib tetapi MENOLAK butir opsional anonymized_evaluation
-  const consented = await service.saveConsent(stu.ctx, {
-    version: CONSENT_VERSION,
-    items: {
-      data_processing: true,
-      data_visibility: true,
-      usage_rules: true,
-      anonymized_evaluation: false,
-      parental_notice: true,
-    },
-  });
-  assert.equal(consented.latest_consent.consent_items.anonymized_evaluation, false);
-
-  await service.updateLearning(stu.ctx, { action: "saveBarriers", barrierIds: ["hp", "tunda"] });
-  await service.updateLearning(stu.ctx, { action: "saveReflection", learned: "A", feeling: "B", improvement: "C" });
-
-  // Guru BK membaca ringkasan evaluasi sekolah
-  const summary = await service.bkSummary(bk.ctx);
-  assert.equal(summary.barrierRespondents, 1, "Data hambatan siswa tetap diagregasi meski anonymized_evaluation=false");
-  assert.equal(summary.barriers.hp, 1);
-  assert.equal(summary.totals.reflectionCount, 1);
-});
+// F-01, F-02, F-03 sudah dipindahkan ke test/audit-regressions.test.js (Kelompok A).
 
 test("[F-04] Menghapus akun siswa meninggalkan catatan refleksi pribadi dan persetujuan sebagai data yatim permanen", async () => {
   const { service, login, admin, studentA, tables } = createFixture();

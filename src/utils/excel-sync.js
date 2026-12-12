@@ -167,10 +167,18 @@ export function exportAdminRecapWorkbook(students, summary) {
       ["Pernyataan", "Skor 1", "Skor 2", "Skor 3", "Skor 4", "Skor 5", "Jumlah Responden"],
       ...Object.entries(SURVEY_ITEMS).map(([key, label]) => [label, ...summary.survey[key], summary.surveyRespondents]),
     ]), "Rekap_Angket_Awal");
-    utils.book_append_sheet(wb, utils.aoa_to_sheet([
+    const barrierRows = [
       ["Hambatan", "Jumlah Siswa Memilih", "Siswa Mengisi Pemetaan"],
       ...APP_CONFIG.barriersList.map(({ id, label }) => [label, summary.barriers[id], summary.barrierRespondents]),
-    ]), "Rekap_Hambatan");
+    ];
+    if (summary.evaluationConsent) {
+      barrierRows.push([
+        "Catatan",
+        `Statistik evaluasi hanya mencakup siswa yang memberi izin (${summary.evaluationConsent.consented} dari ${summary.evaluationConsent.total} siswa).`,
+        "",
+      ]);
+    }
+    utils.book_append_sheet(wb, utils.aoa_to_sheet(barrierRows), "Rekap_Hambatan");
   }
   const date = new Intl.DateTimeFormat("sv-SE", { timeZone: JAKARTA }).format();
   window.XLSX.writeFile(wb, `Focura_Rekap_Admin_BK_${date}.xlsx`);

@@ -21,8 +21,8 @@ export function isTutorialPending(user, routes = ONBOARDING_ROUTES) {
 export function getNextOnboardingStep(user, routes = ONBOARDING_ROUTES, consentVersion = CONSENT_VERSION) {
   if (!user) return "/";
   if (!user.welcome_seen_at) return routes.welcome;
-  if (isTutorialPending(user, routes)) return routes.tutorial;
   if (routes.consent && !hasValidConsent(user, consentVersion)) return routes.consent;
+  if (isTutorialPending(user, routes)) return routes.tutorial;
   return getHomePath(user);
 }
 
