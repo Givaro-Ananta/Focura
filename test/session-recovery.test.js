@@ -310,3 +310,37 @@ test("revokeAccountSessions (tombol Akhiri sesi aktif) menjangkau sesi tidak ter
   assert.ok(tables.Sesi.find((s) => s.id === unconfirmedStudentSid).revokedAt);
   await assert.rejects(service.context(unconfirmedStudentSid), { status: 401 });
 });
+
+test("sameOrigin API menerima host permintaan yang cocok (mis. 127.0.0.1 atau preview Vercel) dan menolak lintas origin", async () => {
+  const { createApiHandler } = await import("../src/server/api-handler.js");
+  const { service } = createLoginFixture();
+  const sid = await service.startPasswordSession("student", "001", PASSWORD, { deviceId: "d".repeat(32) });
+  await service.context(sid);
+  const handler = createApiHandler({
+    focura: service,
+    getToken: async () => ({ focuraSessionId: sid }),
+    nextAuthSecret: "test-secret",
+  });
+  const prevUrl = process.env.NEXTAUTH_URL;
+  process.env.NEXTAUTH_URL = "http://localhost:3000";
+  try {
+    const sameHostReq = new Request("http://127.0.0.1:3000/api/me/welcome", {
+      method: "POST",
+      headers: { origin: "http://127.0.0.1:3000", "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const okRes = await handler(sameHostReq, { params: Promise.resolve({ focura: ["me", "welcome"] }) });
+    assert.equal(okRes.status, 200);
+
+    const crossOriginReq = new Request("http://127.0.0.1:3000/api/me/welcome", {
+      method: "POST",
+      headers: { origin: "https://evil.example", "content-type": "application/json" },
+      body: JSON.stringify({}),
+    });
+    const deniedRes = await handler(crossOriginReq, { params: Promise.resolve({ focura: ["me", "welcome"] }) });
+    assert.equal(deniedRes.status, 403);
+  } finally {
+    if (prevUrl === undefined) delete process.env.NEXTAUTH_URL;
+    else process.env.NEXTAUTH_URL = prevUrl;
+  }
+});

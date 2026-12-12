@@ -79,18 +79,47 @@ export function createSheetsStore({ connect = connection, send = request, now = 
     return entry?.expiresAt > now() ? entry.promise : null;
   }
 
+  async function loadSheetProperties(data) {
+    const result = await retry(data, "?fields=sheets.properties(sheetId,title,gridProperties(rowCount))");
+    return Object.fromEntries((result.sheets || []).map(({ properties }) => [properties.title, properties]));
+  }
+
+  async function ensureTables(data, requestedTables) {
+    const known = requestedTables.filter((table) => TABLES.includes(table));
+    if (!known.length) return false;
+    const existing = await loadSheetProperties(data);
+    const missing = known.filter((table) => !Object.hasOwn(existing, table));
+    if (!missing.length) return false;
+    await retry(data, ":batchUpdate", {
+      requests: missing.map((title) => ({ addSheet: { properties: { title } } })),
+    });
+    await retry(data, "/values:batchUpdate", {
+      valueInputOption: "RAW",
+      data: missing.map((table) => ({ range: `${table}!A1:B1`, values: [["id", "data"]] })),
+    });
+    sheetProperties = undefined;
+    return true;
+  }
+
   async function snapshots(tables) {
     const { data } = connect();
     const missing = tables.filter((table) => !cached(table));
     if (missing.length) {
       const query = new URLSearchParams({ valueRenderOption: "UNFORMATTED_VALUE" });
       for (const table of missing) query.append("ranges", `${table}!A2:B`);
-      const batch = retry(data, `/values:batchGet?${query}`);
+      const batch = retry(data, `/values:batchGet?${query}`).catch(async (error) => {
+        const status = Number(error?.response?.status ?? error?.code);
+        if (status === 400 && await ensureTables(data, missing)) {
+          return retry(data, `/values:batchGet?${query}`);
+        }
+        throw error;
+      });
       missing.forEach((table, index) => {
         remember(table, batch.then(({ valueRanges }) => parseTable(table, valueRanges[index].values || [])));
       });
     }
-    return Object.fromEntries(await Promise.all(tables.map(async (table) => [table, await cache.get(table).promise])));
+    const entries = tables.map((table) => [table, cache.get(table).promise]);
+    return Object.fromEntries(await Promise.all(entries.map(async ([table, promise]) => [table, await promise])));
   }
 
   async function read(...tables) {
@@ -137,11 +166,16 @@ export function createSheetsStore({ connect = connection, send = request, now = 
     async write(changes) {
       if (!changes.length) return;
       const { data } = connect();
-      sheetProperties ??= retry(data, "?fields=sheets.properties(sheetId,title,gridProperties(rowCount))")
-        .then(({ sheets }) => Object.fromEntries(sheets.map(({ properties }) => [properties.title, properties])))
-        .catch((error) => { sheetProperties = undefined; throw error; });
+      const tablesInBatch = [...new Set(changes.map(([table]) => table))];
+      sheetProperties ??= loadSheetProperties(data).catch((error) => { sheetProperties = undefined; throw error; });
       const inserts = [...new Set(changes.filter(([, record, op]) => record.row === undefined && op !== "delete").map(([table]) => table))];
-      const [properties, byTable] = await Promise.all([sheetProperties, inserts.length ? snapshots(inserts) : {}]);
+      let [properties, byTable] = await Promise.all([sheetProperties, inserts.length ? snapshots(inserts) : {}]);
+      if (tablesInBatch.some((table) => !Object.hasOwn(properties, table))) {
+        if (await ensureTables(data, tablesInBatch)) {
+          sheetProperties = loadSheetProperties(data).catch((error) => { sheetProperties = undefined; throw error; });
+          properties = await sheetProperties;
+        }
+      }
       const nextRows = Object.fromEntries(inserts.map((table) => [table, 1]));
       const expanded = new Map();
 

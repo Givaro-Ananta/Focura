@@ -90,7 +90,8 @@ export async function loginUser(provider, callbackUrl, options = {}) {
       target = null;
     }
   }
-  const error = result.code || result.error || target?.searchParams.get("error") || (!response.ok ? "ServiceUnavailable" : null);
+  const csrfError = target?.searchParams.get("csrf") === "true" ? "Callback" : null;
+  const error = result.code || result.error || target?.searchParams.get("error") || csrfError || (!response.ok ? "ServiceUnavailable" : null);
   return {
     ok: response.ok && !error,
     status: response.status,

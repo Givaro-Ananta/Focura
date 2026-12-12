@@ -11,7 +11,22 @@ function json(data, status = 200) {
 }
 
 function sameOrigin(request) {
-  return request.headers.get("origin") === new URL(process.env.NEXTAUTH_URL || request.url).origin;
+  const origin = request.headers.get("origin");
+  if (!origin) return false;
+  const allowed = new Set();
+  if (URL.canParse(process.env.NEXTAUTH_URL)) {
+    allowed.add(new URL(process.env.NEXTAUTH_URL).origin);
+  }
+  if (URL.canParse(request.url)) {
+    const reqUrl = new URL(request.url);
+    allowed.add(reqUrl.origin);
+    const host = request.headers.get("x-forwarded-host") || request.headers.get("host");
+    const proto = (request.headers.get("x-forwarded-proto") || reqUrl.protocol.replace(/:$/, "")).split(",")[0].trim();
+    if (host && proto && URL.canParse(`${proto}://${host}`)) {
+      allowed.add(new URL(`${proto}://${host}`).origin);
+    }
+  }
+  return allowed.has(origin);
 }
 
 async function readBody(request) {

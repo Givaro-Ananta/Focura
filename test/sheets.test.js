@@ -115,3 +115,59 @@ test("[B7] JWT baru tetap terbaca pada request pertama ke instance dengan cache 
   assert.notEqual(replacement, id);
   assert.equal((await writer.context(replacement)).actor.id, account.id);
 });
+
+test("[F-05/B7] Tab Consents yang belum ada di spreadsheet lama otomatis dibuat saat 400 sehingga login tidak gagal", async () => {
+  const password = "Password-uji-tab";
+  const account = {
+    id: "siswa-tab", fullName: "Siswa Tab", role: "student", nis: "002",
+    enabled: true, schoolId: "sekolah-tab", passwordHash: await hashPassword(password),
+  };
+  const rows = { Akun: [[account.id, JSON.stringify(account)]], Sesi: [] };
+  const addedTabs = [];
+  const headerWrites = [];
+  const now = () => 1_790_000_000_000;
+  const store = createSheetsStore({
+    connect: () => ({ data: "data-lama", allowlist: "email-lama" }),
+    now,
+    async send(_, path, payload) {
+      if (path.startsWith("/values:batchGet")) {
+        const requested = new URL(path, "https://sheets.test").searchParams.getAll("ranges").map((r) => r.split("!")[0]);
+        const missing = requested.find((tab) => !Object.hasOwn(rows, tab));
+        if (missing) {
+          throw Object.assign(new Error(`Unable to parse range: ${missing}!A2:B`), { response: { status: 400 } });
+        }
+        return { valueRanges: requested.map((table) => ({ values: structuredClone(rows[table]) })) };
+      }
+      if (path.startsWith("?fields=")) {
+        const names = Object.keys(rows);
+        return { sheets: names.map((title, sheetId) => ({ properties: { title, sheetId, gridProperties: { rowCount: 100 } } })) };
+      }
+      if (path === "/values:batchUpdate") {
+        headerWrites.push(...payload.data);
+        return {};
+      }
+      if (path === ":batchUpdate") {
+        for (const req of payload.requests) {
+          if (req.addSheet) {
+            const title = req.addSheet.properties.title;
+            rows[title] = [];
+            addedTabs.push(title);
+          } else if (req.updateCells) {
+            const names = Object.keys(rows);
+            const table = names[req.updateCells.start.sheetId];
+            rows[table][req.updateCells.start.rowIndex - 1] =
+              req.updateCells.rows[0].values.map((v) => v.userEnteredValue.stringValue);
+          }
+        }
+        return {};
+      }
+      throw new Error(`Unexpected path: ${path}`);
+    },
+  });
+  const service = createFocura(store, { now });
+  const sid = await service.startPasswordSession("student", account.nis, password, { deviceId: "d".repeat(32) });
+  const access = await service.context(sid);
+  assert.equal(access.actor.id, account.id);
+  assert.deepEqual(addedTabs, ["Consents"]);
+  assert.deepEqual(headerWrites, [{ range: "Consents!A1:B1", values: [["id", "data"]] }]);
+});

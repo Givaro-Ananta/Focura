@@ -42,7 +42,8 @@ Rujukan baris berikut merujuk ke implementasi sebelum perbaikan ini, pada commit
 2. **Penolakan clock skew di `activeSessionUntil` (`src/server/session-policy.js:13`)**: syarat ketat `last <= now` menolak sesi baru walau selisih jam antar-instance hanya beberapa milidetik.
 3. **Sesi belum terkonfirmasi langsung memblokir dan ketergantungan cookie server `HttpOnly; Secure` (`src/server/login-response.js:11-15`)**: belum ada konsep `confirmedAt` sehingga baris sesi yang tidak pernah dipakai tetap dianggap aktif selama 10 menit. Selain itu, server menulis cookie `focura_device` sendiri dengan `HttpOnly; Secure` dan menolak permintaan tanpa `deviceHash` saat sesi lama memiliki `deviceHash`, sehingga bila cookie tidak tersimpan/terkirim pada percobaan berikutnya, login ulang dari perangkat yang sama langsung ditolak 409 `SessionActive`.
 4. **UI login menelan kegagalan sesi (`src/modules/auth/login.js:559-571`)**: setelah `POST /api/auth/callback/password` mengembalikan 200, kegagalan atau nilai `null` dari `getActiveSession()` diabaikan dan klien tetap memanggil `window.location.assign("/")`, memicu `login.show()` yang mengosongkan form tanpa pesan error.
-5. **Celah lainnya**: loop pengecekan sesi aktif di `openSession()` belum mengecualikan `entry.id === id`, kegagalan baca `Sesi` saat pengecekan aturan satu-sesi masih *fail-closed*, dan belum ada pencabutan otomatis bila terjadi kegagalan setelah baris sesi ditulis.
+5. **Tab `Consents` belum ada di spreadsheet produksi/lokal (`Pemeriksaan sesi gagal. 400`)**: `POST /api/auth/callback/password` hanya membaca dan menulis tab `Akun` dan `Sesi` (sehingga berhasil 200 dan membuat baris sesi), tetapi `GET /api/auth/session` langsung memanggil `store.read("Akun", "Sesi", "Consents")`. Pada spreadsheet lama sebelum tab `Consents` dibuat (`npm run setup:sheets`), Google Sheets mengembalikan `400 Unable to parse range: Consents!A2:B`, sehingga `callbacks.session` mengembalikan `{}` dan meninggalkan baris sesi yang baru dibuat.
+6. **Celah lainnya**: loop pengecekan sesi aktif di `openSession()` belum mengecualikan `entry.id === id`, kegagalan baca `Sesi` saat pengecekan aturan satu-sesi masih *fail-closed*, `context()` selalu membaca tab `Email` allowlist meski bukan akun Admin, dan belum ada pencabutan otomatis bila terjadi kegagalan setelah baris sesi ditulis.
 
 #### Perubahan aturan dan alur login
 
@@ -55,6 +56,7 @@ Rujukan baris berikut merujuk ke implementasi sebelum perbaikan ini, pada commit
 - **Rollback pasca-tulis & fail-open**: bila terjadi kegagalan setelah baris sesi ditulis (di hook `afterWrite` atau bila respons NextAuth gagal menerbitkan cookie JWT / mengembalikan error di `finalizeAuthResponse`), sesi yang baru dibuat langsung dicabut agar tidak yatim. Bila `SINGLE_SESSION_ENFORCEMENT` tidak aktif atau pembacaan `Sesi` gagal saat pengecekan satu-sesi (error Sheets/kuota), login tetap dilanjutkan (*fail-open*) dan error dicatat ke log server.
 - **Pesan error login yang jelas**: `src/modules/auth/login.js` memverifikasi `getActiveSession()` setelah login berhasil; bila sesi gagal terbentuk atau terdapat error generik, halaman menampilkan pesan `"Login berhasil diproses tetapi sesi gagal dibuat. Coba lagi."` dan mencatat kode error ke console alih-alih kembali diam-diam ke form kosong.
 - **Pemulihan sesi tidak terkonfirmasi**: `scripts/revoke-sessions.js` (`--all-stale` maupun `--account`) dan tombol/API "Akhiri sesi aktif" (`revokeAccountSessions`) keduanya menjangkau sesi yang belum terkonfirmasi.
+- **Pemulihan otomatis tab spreadsheet & hemat kuota `Email`**: [src/server/sheets.js](src/server/sheets.js) kini otomatis membuat tab operasional yang belum ada (mis. `Consents` dengan header `id`, `data`) saat `batchGet` mengembalikan `400` atau saat tulis ke tab baru, lalu mengulang baca sekali. `context()` hanya membaca tab `Email` allowlist untuk akun `admin`. Log error `src/server/auth.js` juga menampilkan pesan detail dari Google Sheets API agar diagnosa tidak hanya berupa kode angka `400`.
 - **Pengaturan lain tetap dipertahankan**: masa berlaku sesi 8 jam, batas idle 10 menit dengan heartbeat `lastSeenAt` maksimal sekali per 2 menit, logout mencabut sesi sebelum cookie dihapus, isolasi `sessionScope` dari `NEXTAUTH_URL`, dan opt-in `SINGLE_SESSION_ENFORCEMENT=on` untuk Vercel produksi.
 
 ## Perlu keputusan
@@ -87,7 +89,7 @@ Rujukan baris berikut merujuk ke implementasi sebelum perbaikan ini, pada commit
 | Kelompok B | 44/44 tes permanen lulus |
 | Kelompok C | 52/52 tes permanen lulus |
 | Kelompok D | 57/57 tes permanen lulus |
-| Perbaikan regresi login B7 (`confirmedAt`, `deviceId`, read-your-writes, fail-open) | 70/70 tes permanen lulus |
+| Perbaikan regresi login B7 (`confirmedAt`, `deviceId`, read-your-writes, fail-open, auto-create tab `Consents`) | 71/71 tes permanen lulus |
 
 `npm run build` juga lulus di salinan proyek tanpa konfigurasi Google.
 

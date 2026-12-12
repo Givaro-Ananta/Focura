@@ -381,7 +381,7 @@ export function createFocura(store, {
   async function context(sessionId) {
     requireValue(sessionId, "Silakan masuk.", 401);
     return serialize(async () => {
-      let [emails, { Akun, Sesi, Consents = [] }] = await Promise.all([store.emails(), store.read("Akun", "Sesi", "Consents")]);
+      let { Akun, Sesi, Consents = [] } = await store.read("Akun", "Sesi", "Consents");
       const time = now();
       let session = Sesi.find((entry) => entry.id === sessionId);
       if (!session && store.readFresh) {
@@ -393,8 +393,12 @@ export function createFocura(store, {
         ({ Akun = [] } = await readFresh("Akun"));
         actor = Akun.find((account) => account.id === session.accountId);
       }
-      if (actor?.role === "admin" && !emails.has(actor.email)) {
-        emails = await store.emails({ fresh: true });
+      let emails = new Set();
+      if (actor?.role === "admin") {
+        emails = await store.emails();
+        if (!emails.has(actor.email)) {
+          emails = await store.emails({ fresh: true });
+        }
       }
       requireValue(actor?.enabled && ROLES.includes(actor.role) && !actor.registrationPending && !actor.registrationRejected && (!schoolRole(actor.role) || actor.schoolId) &&
         (actor.role !== "admin" || emails.has(actor.email)) && (!session.sessionScope || session.sessionScope === sessionScope) &&

@@ -78,7 +78,7 @@ function providers(login, service, isDemo) {
           if (error.retryAfterMinutes) login.retryAfterMinutes = error.retryAfterMinutes;
           throw new Error(error.code || "InvalidCredentials");
         }
-        console.error("Pemeriksaan login NIS/NIP gagal.", error.code || error.name);
+        console.error("Pemeriksaan login NIS/NIP gagal.", error?.response?.data?.error?.message || error?.code || error?.name);
         throw new Error("ServiceUnavailable");
       }
     },
@@ -132,7 +132,7 @@ export function createAuthOptions(login = {}, { service = focura, demo = demoEna
           return true;
         } catch (error) {
           const known = isAppError(error);
-          if (!known) console.error("Pemeriksaan akses Google gagal.", error.code || error.name);
+          if (!known) console.error("Pemeriksaan akses Google gagal.", error?.response?.data?.error?.message || error?.code || error?.name);
           const publicError = known && error.code === "PasswordLoginOnly";
           const code = known
             ? error.code || (error.message.includes("belum lengkap") ? "AccessIncomplete" : "AccessDenied")
@@ -147,7 +147,7 @@ export function createAuthOptions(login = {}, { service = focura, demo = demoEna
           const { actor } = await service.context(token?.focuraSessionId);
           return { expires: session.expires, user: actor };
         } catch (error) {
-          if (!isAppError(error)) console.error("Pemeriksaan sesi gagal.", error.code || error.name);
+          if (!isAppError(error)) console.error("Pemeriksaan sesi gagal.", error?.response?.data?.error?.message || error?.code || error?.name);
           return {};
         }
       },

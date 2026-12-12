@@ -577,7 +577,7 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
         console.error("Pemeriksaan sesi pasca-login gagal:", sessionError?.code || sessionError?.message || "SessionCheckFailed");
       }
       if (!sessionUser) {
-        console.error("Sesi tidak aktif setelah kredensial diterima.", { status: result.status, url: result.url });
+        console.error(`Sesi tidak aktif setelah kredensial diterima (status=${result.status}, url=${result.url || "-"}).`);
         setAlert(SESSION_FAILED_MESSAGE);
         setBusy(false);
         return;
@@ -585,7 +585,7 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
       let targetUrl = result.url || destination();
       try {
         const parsedTarget = new URL(targetUrl, window.location.href);
-        if (parsedTarget.searchParams.has("error") || parsedTarget.pathname === "/masuk-admin") {
+        if (parsedTarget.origin !== window.location.origin || parsedTarget.searchParams.has("error") || parsedTarget.pathname === "/masuk-admin") {
           targetUrl = getHomePath(sessionUser);
         }
       } catch {
