@@ -293,3 +293,311 @@ test("[F-03] bkSummary mengecualikan siswa tanpa izin anonymized_evaluation dari
   assert.equal(row1.doneTasks, 1);
   assert.equal(row1.reflectionCount, 1);
 });
+
+// ============================================================================
+// KELOMPOK B: Sesi, password, hak hapus data (F-04, F-06, F-07, F-08, F-11, B7)
+// ============================================================================
+
+test("[F-04] deleteAccount mendukung hapus data belajar permanen dan pseudonimisasi Consents", async () => {
+  const { service, login, admin, studentA, studentA2, tables } = createAuditFixture();
+  const stu1 = await login(studentA);
+  const stu2 = await login(studentA2);
+  const adm = await login(admin);
+
+  const consentPayload = {
+    version: CONSENT_VERSION,
+    items: {
+      data_processing: true,
+      data_visibility: true,
+      usage_rules: true,
+      anonymized_evaluation: false,
+      parental_notice: true,
+    },
+  };
+  await service.saveConsent(stu1.ctx, consentPayload);
+  await service.saveConsent(stu2.ctx, consentPayload);
+  await service.updateLearning(stu1.ctx, { action: "saveReflection", learned: "Privat 1", feeling: "Tenang", improvement: "Fokus" });
+  await service.updateLearning(stu2.ctx, { action: "saveReflection", learned: "Privat 2", feeling: "Tenang", improvement: "Fokus" });
+
+  // Opsi 1: hapus akun saja -> Belajar tetap tersimpan
+  await service.deleteAccount(adm.ctx, studentA2.id, undefined, { deleteLearningData: false });
+  assert.equal(tables.Akun.some((a) => a.id === studentA2.id), false);
+  assert.equal(tables.Belajar.filter((r) => r.owner === studentA2.id).length, 1);
+
+  // Opsi 2: hapus akun beserta seluruh catatan belajar -> Belajar terhapus & Consents dipseudonimkan
+  await service.deleteAccount(adm.ctx, studentA.id, undefined, { deleteLearningData: true });
+  assert.equal(tables.Akun.some((a) => a.id === studentA.id), false);
+  assert.equal(tables.Belajar.filter((r) => r.owner === studentA.id).length, 0);
+  assert.equal(tables.Consents.filter((c) => c.user_id === studentA.id).length, 0);
+  const pseudoConsent = tables.Consents.find((c) => String(c.user_id).startsWith("anon-"));
+  assert.ok(pseudoConsent, "Bukti persetujuan harus dipertahankan dengan user_id terpseudonim");
+  assert.equal(pseudoConsent.consent_version, CONSENT_VERSION);
+});
+
+test("[F-06] changePassword mencabut sesi perangkat lain tetapi mempertahankan sesi aktif yang mengganti password", async () => {
+  const { service, login, studentA, tables, now } = createAuditFixture();
+  const current = await login(studentA);
+  // Simulasikan sesi perangkat kedua yang sudah ada sebelumnya di tabel Sesi
+  const otherSid = "legacy-other-session";
+  tables.Sesi.push({
+    id: otherSid,
+    accountId: studentA.id,
+    startedAt: now() - 60_000,
+    lastSeenAt: now() - 60_000,
+    expiresAt: now() + 3_600_000,
+    welcomeSeenAt: null,
+  });
+
+  await service.changePassword(current.ctx, {
+    currentPassword: PASSWORD,
+    newPassword: "PasswordBaru987!",
+  });
+
+  // Sesi saat ini tetap hidup, sesi lain dicabut
+  assert.equal((await service.context(current.sid)).actor.id, studentA.id);
+  await assert.rejects(service.context(otherSid), { status: 401 });
+});
+
+test("[F-06] Rate limit tidak tertipu X-Forwarded-For palsu dan mengunci per kombinasi akun+IP tanpa enumerasi", async () => {
+  const { clientConnection, resolveClientIp, createRateLimiter } = await import("../src/server/rate-limit.js");
+
+  // Default TRUSTED_PROXY_COUNT=0 mengabaikan X-Forwarded-For dari klien
+  const reqSpoof1 = new Request("https://focura.test/api/public/forgot", {
+    method: "POST",
+    headers: { "x-forwarded-for": "1.1.1.1" },
+  });
+  const reqSpoof2 = new Request("https://focura.test/api/public/forgot", {
+    method: "POST",
+    headers: { "x-forwarded-for": "2.2.2.2" },
+  });
+  assert.equal(resolveClientIp(reqSpoof1, { trustedProxyCount: 0 }), "direct");
+  assert.equal(resolveClientIp(reqSpoof2, { trustedProxyCount: 0 }), "direct");
+  assert.equal(clientConnection.run("192.0.2.15", () => resolveClientIp(reqSpoof1, { trustedProxyCount: 0 })), "192.0.2.15");
+  assert.equal(clientConnection.run("192.0.2.15", () => resolveClientIp(reqSpoof1, { trustedProxyCount: 2 })), "192.0.2.15");
+
+  // Dengan TRUSTED_PROXY_COUNT=1, ambil entri paling kanan yang ditambahkan proxy (bukan paling kiri dari klien)
+  const reqBehindProxy = new Request("https://focura.test/api/public/forgot", {
+    method: "POST",
+    headers: { "x-forwarded-for": "9.9.9.9, 203.0.113.42" },
+  });
+  assert.equal(resolveClientIp(reqBehindProxy, { trustedProxyCount: 1 }), "203.0.113.42");
+
+  // Rate limiter per-IP berfungsi
+  const limiter = createRateLimiter({ max: 2, windowMs: 60_000, trustedProxyCount: 1 });
+  assert.equal(limiter.isLimited(reqBehindProxy), false);
+  assert.equal(limiter.isLimited(reqBehindProxy), false);
+  assert.equal(limiter.isLimited(reqBehindProxy), true);
+
+  // Kunci per (akun + IP) tidak memblokir login dari IP sah lain, dan password salah tidak membocorkan status kunci/pending/disabled
+  const { service, studentA, tables } = createAuditFixture();
+  for (let i = 0; i < 5; i++) {
+    await assert.rejects(
+      service.startPasswordSession("student", studentA.nis, "SalahTerus99", { clientIp: "198.51.100.10" }),
+      (err) => err.status === 401 && err.code === "InvalidCredentials",
+    );
+  }
+  // Percobaan salah ke-6 dari IP penyerang tetap 401 generik (tidak membocorkan status kunci)
+  await assert.rejects(
+    service.startPasswordSession("student", studentA.nis, "SalahTerus99", { clientIp: "198.51.100.10" }),
+    (err) => err.status === 401 && err.code === "InvalidCredentials",
+  );
+  // Password benar dari IP penyerang yang terkunci ditolak 429 AccountLocked
+  await assert.rejects(
+    service.startPasswordSession("student", studentA.nis, PASSWORD, { clientIp: "198.51.100.10" }),
+    (err) => err.status === 429 && err.code === "AccountLocked",
+  );
+  // Siswa sah dari IP berbeda tetap bisa masuk tanpa terkena DoS
+  const legitSid = await service.startPasswordSession("student", studentA.nis, PASSWORD, { clientIp: "203.0.113.77" });
+  assert.equal((await service.context(legitSid)).actor.id, studentA.id);
+
+  // Akun pending dengan password SALAH harus tetap 401 generik (bukan 409 RegistrationPending)
+  tables.Akun.push({
+    id: "pending-enum",
+    role: "student",
+    schoolId: "school-a",
+    classId: null,
+    fullName: "Calon Siswa",
+    nis: "nis-pending-1",
+    passwordHash,
+    enabled: false,
+    registrationPending: true,
+  });
+  await assert.rejects(
+    service.startPasswordSession("student", "nis-pending-1", "SalahJuga99"),
+    (err) => err.status === 401 && err.code === "InvalidCredentials",
+  );
+  // Baru setelah password BENAR, status RegistrationPending ditampilkan
+  await assert.rejects(
+    service.startPasswordSession("student", "nis-pending-1", PASSWORD),
+    (err) => err.status === 409 && err.code === "RegistrationPending",
+  );
+});
+
+test("[B7] Touch lastSeenAt yang bersamaan hemat penulisan dan tidak menghidupkan sesi yang dicabut", async () => {
+  const { service, login, studentA, tables, advanceTime, store } = createAuditFixture();
+  const { sid } = await login(studentA);
+  delete tables.Sesi[0].lastSeenAt;
+  advanceTime(5 * 60_000);
+  const write = store.write;
+  let writes = 0;
+  store.write = async (changes) => {
+    writes++;
+    await write(changes);
+  };
+  await Promise.all([service.context(sid), service.context(sid), service.context(sid)]);
+  assert.equal(writes, 1);
+  advanceTime(5 * 60_000);
+  const revoke = service.endSession(sid);
+  await assert.rejects(service.context(sid), { status: 401 });
+  await revoke;
+  assert.equal(writes, 2);
+  assert.ok(tables.Sesi[0].revokedAt);
+});
+
+test("[F-07] next.config.js menetapkan HTTP security headers dan iframe modul memakai atribut sandbox", async () => {
+  const { default: nextConfig } = await import("../next.config.js");
+  assert.equal(typeof nextConfig.headers, "function");
+  const headerRules = await nextConfig.headers();
+  const globalHeaders = Object.fromEntries(headerRules[0].headers.map((h) => [h.key, h.value]));
+  assert.equal(globalHeaders["X-Frame-Options"], "DENY");
+  assert.equal(globalHeaders["X-Content-Type-Options"], "nosniff");
+  assert.equal(globalHeaders["Referrer-Policy"], "strict-origin-when-cross-origin");
+  assert.match(globalHeaders["Permissions-Policy"], /camera=\(\)/);
+  assert.match(globalHeaders["Content-Security-Policy"] || globalHeaders["Content-Security-Policy-Report-Only"], /drive\.google\.com/);
+
+  const templateHtml = readFileSync(new URL("../src/templates/index.html", import.meta.url), "utf8");
+  assert.match(templateHtml, /id="module-preview-frame"[^>]*sandbox="allow-scripts allow-same-origin allow-popups"/);
+});
+
+test("[F-08] Guard halaman server memblokir lintas peran dan saveAccount mencabut sesi saat peran/sekolah berubah", async () => {
+  const { getPageGuardRedirect } = await import("../src/server/guards.js");
+  const consentedStudent = {
+    role: "student",
+    welcome_seen_at: "2026-12-12T08:00:00.000Z",
+    consent_version: CONSENT_VERSION,
+    consent_accepted_at: "2026-12-12T08:01:00.000Z",
+  };
+  const consentedBk = { ...consentedStudent, role: "bk" };
+  const consentedAdmin = { ...consentedStudent, role: "admin" };
+
+  assert.equal(getPageGuardRedirect(consentedStudent, { workspace: "admin" }), "/");
+  assert.equal(getPageGuardRedirect(consentedStudent, { workspace: "bk", section: "siswa" }), "/");
+  assert.equal(getPageGuardRedirect(consentedBk, { workspace: "admin" }), "/bk");
+  assert.equal(getPageGuardRedirect(consentedBk, { workspace: "bk", section: "siswa" }), null);
+  assert.equal(getPageGuardRedirect(consentedAdmin, { workspace: "bk", section: "siswa" }), null);
+  assert.equal(getPageGuardRedirect(consentedAdmin, { workspace: "admin" }), null);
+
+  const { service, login, admin, bkA } = createAuditFixture();
+  const bk = await login(bkA);
+  const adm = await login(admin);
+
+  // Ubah sekolah penugasan Guru BK -> sesi lama dicabut
+  await service.saveAccount(adm.ctx, { schoolId: "school-b" }, bkA.id);
+  await assert.rejects(service.context(bk.sid), { status: 401 });
+
+  // Login baru lalu turunkan peran ke student -> sesi baru juga dicabut
+  const bk2 = await login(bkA);
+  await service.saveAccount(adm.ctx, { role: "student", schoolId: "school-b", nis: "nis-ex-bk" }, bkA.id);
+  await assert.rejects(service.context(bk2.sid), { status: 401 });
+});
+
+test("[F-11] Kebijakan password menolak spasi, password umum, serta NIS/NIP/email dan teks persetujuan sesuai peran", async () => {
+  const { getConsentItemsForUser } = await import("../src/constants/consent.js");
+  const { service, login, studentA } = createAuditFixture();
+  const stu = await login(studentA);
+
+  for (const weak of ["        ", "   abc  ", "12345678", "password", "qwerty123", studentA.nis, studentA.email]) {
+    await assert.rejects(
+      service.changePassword(stu.ctx, { currentPassword: PASSWORD, newPassword: weak }),
+      { status: 400 },
+      `Password lemah "${weak}" seharusnya ditolak`,
+    );
+  }
+
+  const studentItems = getConsentItemsForUser({ role: "student" });
+  const bkItems = getConsentItemsForUser({ role: "bk" });
+  const adminItems = getConsentItemsForUser({ role: "admin" });
+  assert.equal(studentItems.some((i) => i.id === "parental_notice"), true);
+  assert.equal(bkItems.some((i) => i.id === "parental_notice"), false);
+  assert.equal(adminItems.some((i) => i.id === "parental_notice"), false);
+  assert.doesNotMatch(bkItems.map((i) => i.description).join(" "), /Guru BK di sekolah saya dapat melihat/);
+  assert.doesNotMatch(adminItems.map((i) => i.description).join(" "), /Guru BK di sekolah saya dapat melihat/);
+});
+
+test("[B7] Satu sesi aktif per akun: tolak perangkat kedua, aman terhadap kredensial salah, logout, idle, balapan, BK/Admin, dan demo", async () => {
+  const { SESSION_IDLE_MS } = await import("../src/server/focura.js");
+  const { service, login, studentA, studentB, bkA, admin, tables, advanceTime } = createAuditFixture();
+
+  // 1. Login pertama berhasil; login kedua dengan kredensial benar ditolak 409 SessionActive & sesi pertama tetap valid
+  const first = await login(studentA);
+  await assert.rejects(
+    service.startPasswordSession("student", studentA.nis, PASSWORD),
+    (err) => err.status === 409 && err.code === "SessionActive",
+  );
+  assert.equal((await service.context(first.sid)).actor.id, studentA.id);
+  // failedAttempts tidak bertambah akibat SessionActive
+  assert.equal(tables.Akun.find((a) => a.id === studentA.id).failedAttempts || 0, 0);
+
+  // 2. Tab kedua dengan JWT/sessionId yang sama tetap valid
+  const sameTab2 = await service.context(first.sid);
+  assert.equal(sameTab2.actor.id, studentA.id);
+
+  // 3. Kredensial salah saat ada sesi aktif tetap 401 generik (tidak bocorkan SessionActive)
+  await assert.rejects(
+    service.startPasswordSession("student", studentA.nis, "PasswordSalah99"),
+    (err) => err.status === 401 && err.code === "InvalidCredentials",
+  );
+
+  // 4. Setelah logout, login baru diterima
+  await service.endSession(first.sid);
+  await assert.rejects(service.context(first.sid), { status: 401 });
+  const second = await login(studentA);
+  assert.equal((await service.context(second.sid)).actor.id, studentA.id);
+
+  // 5. Setelah melewati batas idle, login baru diterima & sesi lama dicabut
+  advanceTime(SESSION_IDLE_MS + 60_000);
+  await assert.rejects(service.context(second.sid), { status: 401 });
+  const third = await login(studentA);
+  assert.equal((await service.context(third.sid)).actor.id, studentA.id);
+  assert.ok(tables.Sesi.find((s) => s.id === second.sid).revokedAt, "Sesi idle harus dicabut saat login baru diterima");
+
+  // 6. "Akhiri sesi aktif" oleh BK hanya untuk siswa sekolahnya (403 lintas sekolah)
+  const bk = await login(bkA);
+  const stuB = await login(studentB);
+  await assert.rejects(service.revokeAccountSessions(bk.ctx, studentB.id), { status: 403 });
+  await service.revokeAccountSessions(bk.ctx, studentA.id);
+  await assert.rejects(service.context(third.sid), { status: 401 });
+  // Siswa A kini bisa login kembali
+  const fourth = await login(studentA);
+  assert.equal((await service.context(fourth.sid)).actor.id, studentA.id);
+  await service.endSession(fourth.sid);
+  await service.endSession(stuB.sid);
+
+  // 7. Dua login bersamaan menghasilkan tepat satu sesi
+  const [r1, r2] = await Promise.allSettled([
+    service.startPasswordSession("student", studentA.nis, PASSWORD),
+    service.startPasswordSession("student", studentA.nis, PASSWORD),
+  ]);
+  const fulfilled = [r1, r2].filter((r) => r.status === "fulfilled");
+  const rejected = [r1, r2].filter((r) => r.status === "rejected");
+  assert.equal(fulfilled.length, 1);
+  assert.equal(rejected.length, 1);
+  assert.equal(rejected[0].reason.status, 409);
+  assert.equal(rejected[0].reason.code, "SessionActive");
+
+  // 8. Admin mengikuti aturan yang sama (Google OAuth)
+  const adm1 = await login(admin);
+  await assert.rejects(
+    service.startSession(googleProfile(admin)),
+    (err) => err.status === 409 && err.code === "SessionActive",
+  );
+  assert.equal((await service.context(adm1.sid)).actor.id, admin.id);
+
+  // 9. Mode demo tidak dibatasi satu sesi
+  const demoFx = createAuditFixture({ demo: true });
+  const d1 = await demoFx.login(demoFx.studentA);
+  const d2 = await demoFx.login(demoFx.studentA);
+  assert.notEqual(d1.sid, d2.sid);
+  assert.equal((await demoFx.service.context(d1.sid)).actor.id, demoFx.studentA.id);
+  assert.equal((await demoFx.service.context(d2.sid)).actor.id, demoFx.studentA.id);
+});

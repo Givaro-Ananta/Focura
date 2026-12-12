@@ -104,8 +104,11 @@ export default function ConsentForm({ user, currentVersion, previousVersion = nu
           </div>
           <h1 id="consent-heading">Persetujuan penggunaan Focura</h1>
           <p className="welcome-lead">
-            Sebelum masuk ke ruang belajarmu, baca dan centang persetujuan di bawah ini agar kamu tahu
-            data apa yang disimpan serta siapa yang dapat melihatnya.
+            {user?.role === "bk"
+              ? "Sebelum masuk ke ruang konselor, baca dan centang persetujuan di bawah ini terkait pengelolaan akun dan kerahasiaan data peserta didik."
+              : user?.role === "admin"
+                ? "Sebelum masuk ke ruang Admin, baca dan centang persetujuan di bawah ini terkait kewenangan pengelolaan sistem dan pelindungan data pribadi."
+                : "Sebelum masuk ke ruang belajarmu, baca dan centang persetujuan di bawah ini agar kamu tahu data apa yang disimpan serta siapa yang dapat melihatnya."}
           </p>
         </div>
 

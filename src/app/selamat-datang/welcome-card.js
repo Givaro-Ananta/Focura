@@ -27,11 +27,31 @@ const BENEFITS = [
   },
 ];
 
+const STAFF_WELCOME = {
+  bk: {
+    label: "Ruang Guru BK",
+    lead: "Pantau progres belajar dan kelola layanan bimbingan untuk siswa di sekolah Anda.",
+    benefits: [
+      { icon: "list-todo", title: "Kelola peserta didik", description: "Tinjau pendaftaran, kelas, dan permintaan reset password siswa." },
+      { icon: "search-alert", title: "Tinjau hasil evaluasi", description: "Lihat hasil angket dan statistik hambatan belajar dari siswa yang memberi izin evaluasi." },
+    ],
+  },
+  admin: {
+    label: "Admin Central",
+    lead: "Kelola akses Focura dan pantau ringkasan layanan lintas sekolah.",
+    benefits: [
+      { icon: "list-todo", title: "Kelola sekolah dan kelas", description: "Atur daftar sekolah dan kelas serta penugasan akun Guru BK." },
+      { icon: "search-alert", title: "Kelola akses akun", description: "Tinjau pendaftaran Guru BK dan kelola akses akun terdaftar." },
+    ],
+  },
+};
+
 export default function WelcomeCard({ user }) {
   const continueRef = useRef(null);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const displayName = user?.fullName?.trim() || "Kamu";
+  const staff = STAFF_WELCOME[user?.role];
 
   useEffect(() => {
     continueRef.current?.focus();
@@ -68,23 +88,22 @@ export default function WelcomeCard({ user }) {
             />
             <div>
               <strong>Focura</strong>
-              <span>Ruang Fokus Siswa</span>
+              <span>{staff?.label || "Ruang Fokus Siswa"}</span>
             </div>
           </div>
           <h1 id="welcome-heading">Selamat datang di Focura, {displayName}!</h1>
           <p className="welcome-lead">
-            Focura adalah ruang belajar untuk membantu kamu melatih konsentrasi, menyusun target harian,
-            dan mengevaluasi cara belajar secara mandiri bersama layanan Bimbingan dan Konseling sekolah.
+            {staff?.lead || "Focura membantumu melatih konsentrasi, menyusun target harian, dan mengevaluasi cara belajar bersama layanan Bimbingan dan Konseling sekolah."}
           </p>
         </div>
 
         <div className="welcome-body">
           <section className="welcome-section" aria-labelledby="welcome-benefits-heading">
             <h2 id="welcome-benefits-heading" className="welcome-section-title">
-              Yang bisa kamu lakukan di Focura
+              {staff ? "Yang bisa Anda lakukan di Focura" : "Yang bisa kamu lakukan di Focura"}
             </h2>
             <ul className="welcome-benefits">
-              {BENEFITS.map((item) => (
+              {(staff?.benefits || BENEFITS).map((item) => (
                 <li key={item.icon} className="welcome-benefit-item">
                   <span className="icon-tile welcome-benefit-icon" aria-hidden="true">
                     <svg className="ui-icon" aria-hidden="true">

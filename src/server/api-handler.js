@@ -1,6 +1,7 @@
 import { getToken as defaultGetToken } from "next-auth/jwt";
 import { hasValidConsent } from "../constants/consent.js";
 import { isAppError } from "./focura.js";
+import { createRateLimiter } from "./rate-limit.js";
 
 const WELCOME_EXEMPT_API = /^me\/(password|welcome)$/;
 const CONSENT_EXEMPT_API = /^me\/(password|welcome|consent)$/;
@@ -38,10 +39,13 @@ export function createApiHandler({
     ["POST", /^central\/accounts$/, "admin", (access, _, body) => focura.saveAccount(access, body)],
     ["PATCH", /^central\/accounts\/([^/]+)$/, "admin", (access, id, body) => focura.saveAccount(access, body, id)],
     ["DELETE", /^central\/accounts$/, "admin", (access, _, __, query) => focura.deleteAccount(access, undefined, query.get("email"))],
-    ["DELETE", /^central\/accounts\/([^/]+)$/, "admin", (access, id) => focura.deleteAccount(access, id)],
+    ["DELETE", /^central\/accounts\/([^/]+)$/, "admin", (access, id, _, query) => focura.deleteAccount(access, id, undefined, {
+      deleteLearningData: query.get("deleteLearningData") === "1" || query.get("deleteLearningData") === "true",
+    })],
     ["POST", /^staff\/registrations\/([^/]+)\/approve$/, ["bk", "admin"], (access, id) => focura.reviewRegistration(access, id, true)],
     ["POST", /^staff\/registrations\/([^/]+)\/reject$/, ["bk", "admin"], (access, id) => focura.reviewRegistration(access, id, false)],
     ["POST", /^staff\/accounts\/([^/]+)\/reset-password$/, ["bk", "admin"], (access, id) => focura.resetPassword(access, id)],
+    ["POST", /^staff\/accounts\/([^/]+)\/revoke-sessions$/, ["bk", "admin"], (access, id) => focura.revokeAccountSessions(access, id)],
     ["PATCH", /^bk\/students\/([^/]+)$/, ["bk", "admin"], (access, id, body, query) => focura.updateStudent(access, id, body, query.get("school"))],
     ["POST", /^me\/password$/, ["student", "bk"], (access, _, body) => focura.changePassword(access, body)],
     ["POST", /^me\/welcome$/, ["student", "bk", "admin"], (access) => focura.markWelcomeSeen(access)],
@@ -70,16 +74,8 @@ export function createApiHandler({
     ["POST", /^public\/forgot$/, (body) => focura.requestPasswordReset(body)],
   ];
 
-  const attempts = new Map();
-  function limited(request) {
-    const ip = request.headers.get("x-forwarded-for")?.split(",")[0].trim() || "local";
-    const time = Date.now();
-    const recent = (attempts.get(ip) || []).filter((at) => time - at < 10 * 60_000);
-    recent.push(time);
-    attempts.set(ip, recent);
-    if (attempts.size > 5000) attempts.clear();
-    return recent.length > 60;
-  }
+  const publicLimiter = createRateLimiter({ max: 60, windowMs: 10 * 60_000 });
+  const limited = (request) => publicLimiter.isLimited(request);
 
   async function handlePublic(request, path) {
     const route = publicRoutes.find(([method, pattern]) => method === request.method && pattern.test(path));

@@ -60,10 +60,11 @@ function identity(name, description) {
   return `<strong>${escapeHtml(name)}</strong>${description ? `<span class="workspace-meta">${escapeHtml(description)}</span>` : ""}`;
 }
 
-function sessionStatus(account) {
+function sessionStatus(account, allowRevoke = true) {
   const lastLogin = account.lastLoginAt ? new Date(account.lastLoginAt).toLocaleString("id-ID", { timeZone: JAKARTA }) : "Belum pernah login";
   return `<span class="session-status${account.active ? " is-active" : ""}">${account.active ? "Sedang login" : "Tidak aktif"}</span>
-    <span class="workspace-meta">${escapeHtml(lastLogin)}</span>`;
+    <span class="workspace-meta">${escapeHtml(lastLogin)}</span>
+    ${account.active && allowRevoke ? `<button type="button" class="btn btn-outline workspace-destructive session-revoke-btn" data-action="revoke-sessions" data-id="${escapeHtml(account.id)}">Akhiri sesi aktif</button>` : ""}`;
 }
 
 function resetRequestedLabel(account) {
@@ -186,7 +187,7 @@ function accountFilters(data, role, status, searchValue) {
     </div>`;
 }
 
-function accountRows(data, role, status, query) {
+function accountRows(data, role, status, query, currentUserId = "") {
   const needle = query.trim().toLocaleLowerCase("id-ID");
   const matchesQuery = (...fields) => !needle || fields.some((value) => String(value ?? "").toLocaleLowerCase("id-ID").includes(needle));
   const deleteAction = (email, id) => data.protectedEmails?.includes(email) ? ""
@@ -212,6 +213,7 @@ function accountRows(data, role, status, query) {
         accountBadge(statusKey),
         `<div class="workspace-actions">${iconAction("edit-account", account.registrationPending ? "user-check" : "pencil",
           account.registrationPending ? `Tinjau pendaftaran ${account.fullName}` : `Edit akun ${account.fullName}`, { id: account.email || account.id })}
+          ${account.active && account.id !== currentUserId ? iconAction("revoke-sessions", "unlink", `Akhiri sesi aktif ${account.fullName}`, { id: account.id, destructive: true }) : ""}
           ${canReset ? iconAction("reset-password", "key", `Reset password ${account.fullName}`, { id: account.id }) : ""}
           ${deleteAction(account.email, account.id)}</div>`,
       ];
@@ -462,7 +464,7 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
   }
 
   function renderAccountRows() {
-    const { rows, total, empty } = accountRows(data, accountRole, accountState, accountSearch);
+    const { rows, total, empty } = accountRows(data, accountRole, accountState, accountSearch, user.id);
     setCount(rows.length, total, "akun");
     document.getElementById("directory-results").innerHTML = table(["Akun", "Peran", "Status akun", "Aksi"], rows, empty, "shield-check");
   }
@@ -634,6 +636,19 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
         busy = false;
         if (actionButton.isConnected) actionButton.disabled = false;
       }
+    } else if (action === "revoke-sessions") {
+      if (busy) return;
+      const account = [...(data.students || []), ...(data.teachers || []), ...(data.accounts || [])]
+        .find((entry) => entry.id === id);
+      if (!account) return;
+      const accepted = await confirmDialog(content, {
+        title: "Akhiri sesi aktif",
+        message: `Akhiri sesi login aktif untuk ${account.fullName}? Pengguna akan keluar dari perangkat sebelumnya dan dapat masuk kembali.`,
+        confirmLabel: "Akhiri sesi aktif",
+        destructive: true,
+      });
+      if (!accepted) return;
+      await save(() => api(`staff/accounts/${encodeURIComponent(id)}/revoke-sessions`, "POST", {}), null, actionButton);
     } else if (action === "add-account" || action === "edit-account") {
       const reviewing = data.accounts.some((account) => (account.email === id || account.id === id) &&
         (account.registrationPending || account.registrationRejected));
@@ -643,16 +658,46 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
     } else if (action === "delete-account") {
       if (busy) return;
       const { email } = actionButton.dataset;
-      if (await confirmDialog(content, {
-        title: "Hapus akun",
-        message: id ? `Hapus profil dan cabut akses masuk untuk ${email}? Riwayat belajar tetap tersimpan.`
-          : `Hapus ${email} dari daftar izin masuk?`,
-        confirmLabel: "Hapus akun",
-        destructive: true,
-      })) {
-        const endpoint = id ? `central/accounts/${encodeURIComponent(id)}` : `central/accounts?email=${encodeURIComponent(email)}`;
-        await save(() => api(endpoint, "DELETE"));
+      if (!id) {
+        if (await confirmDialog(content, {
+          title: "Hapus akun",
+          message: `Hapus ${email} dari daftar izin masuk?`,
+          confirmLabel: "Hapus akun",
+          destructive: true,
+        })) {
+          await save(() => api(`central/accounts?email=${encodeURIComponent(email)}`, "DELETE"));
+        }
+        return;
       }
+      const targetAccount = (data.accounts || []).find((entry) => entry.id === id);
+      const displayTarget = targetAccount?.fullName || email || id;
+      const dialog = showDialog(content, "Hapus akun", `
+        <form class="workspace-form" data-operation="delete-account" data-id="${escapeHtml(id)}">
+          <p>Pilih cakupan penghapusan untuk <strong>${escapeHtml(displayTarget)}</strong>. Aksi ini mencabut seluruh sesi login aktif.</p>
+          <fieldset class="workspace-form">
+            <legend class="visually-hidden">Pilihan penghapusan data akun</legend>
+            <label class="workspace-check">
+              <input type="radio" name="deleteMode" value="account-only">
+              <span><strong>Hapus akun saja (riwayat belajar tetap tersimpan)</strong><br>
+                <small class="workspace-meta">Profil akun dihapus dan akses dicabut, namun catatan tugas, sesi fokus, hambatan, dan refleksi tetap tersimpan.</small></span>
+            </label>
+            <label class="workspace-check">
+              <input type="radio" name="deleteMode" value="with-learning">
+              <span><strong>Hapus akun beserta seluruh catatan belajar (permanen)</strong><br>
+                <small class="workspace-meta">Profil akun beserta seluruh tugas, sesi fokus, pemetaan hambatan, dan refleksi belajar dihapus permanen. Bukti persetujuan disimpan dengan pengenal pengganti.</small></span>
+            </label>
+          </fieldset>
+          <div class="workspace-actions">
+            <button type="button" class="btn btn-outline" data-cancel-delete>Batal</button>
+            <button type="submit" class="btn btn-primary workspace-destructive" disabled>Hapus akun</button>
+          </div>
+        </form>`);
+      const deleteForm = dialog.querySelector('form[data-operation="delete-account"]');
+      const confirmBtn = deleteForm.querySelector('button[type="submit"]');
+      deleteForm.querySelector("[data-cancel-delete]").onclick = () => dialog.close();
+      deleteForm.addEventListener("change", () => {
+        confirmBtn.disabled = !deleteForm.querySelector('input[name="deleteMode"]:checked');
+      });
     } else if (action === "edit-student") {
       const selected = data.students.find((entry) => entry.id === id);
       if (!selected) return;
@@ -732,6 +777,12 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
       account: () => api(id ? `central/accounts/${id}` : "central/accounts", id ? "PATCH" : "POST", {
         ...form, enabled: Boolean(form.enabled), approveRejected: form.approveRejected === "on",
       }),
+      "delete-account": () => {
+        if (!form.deleteMode) return;
+        const deleteLearningData = form.deleteMode === "with-learning";
+        const query = deleteLearningData ? "?deleteLearningData=1" : "";
+        return api(`central/accounts/${encodeURIComponent(id)}${query}`, "DELETE");
+      },
       class: () => api(`central/students/${id}/class`, "PATCH", { classId: remove ? null : form.classId }),
       student: () => bkApi(`bk/students/${encodeURIComponent(id)}`, "PATCH", {
         ...(form.nis?.trim() ? { nis: form.nis.trim() } : {}), classId: form.classId || null,

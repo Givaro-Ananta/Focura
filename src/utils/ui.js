@@ -121,6 +121,11 @@ export function openModuleModal(module, { readOnly = false } = {}) {
   const loading = document.getElementById("module-preview-loading");
   const external = document.getElementById("module-preview-external");
   const listeners = new AbortController();
+  const sandbox = "allow-scripts allow-same-origin allow-popups";
+  const localPdf = /^\/MODUL%20[123]\.pdf$/.test(module.previewUrl);
+  // Penampil PDF bawaan Chromium memerlukan akses tanpa sandbox untuk PDF paket Focura.
+  if (localPdf) iframe.removeAttribute("sandbox");
+  else iframe.setAttribute("sandbox", sandbox);
   document.getElementById("module-preview-title").textContent = module.title;
   if (external) {
     const isLocal = module.previewUrl.startsWith("/");
@@ -141,6 +146,7 @@ export function openModuleModal(module, { readOnly = false } = {}) {
   modal.addEventListener("close", () => {
     listeners.abort();
     iframe.removeAttribute("src");
+    iframe.setAttribute("sandbox", sandbox);
     loading.hidden = true;
   }, { once: true });
   modal.showModal();

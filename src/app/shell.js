@@ -35,7 +35,7 @@ export default async function FocuraShell({ workspace, section, adminLogin = fal
       <button id="workspace-loading-reload" type="button" className="btn btn-outline workspace-loading-reload" hidden>Muat ulang</button>
     </div>
     {(!adminLogin && (!workspace || studentPreview || section === "siswa" || section === "database")) &&
-      <Script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js" strategy="lazyOnload"
+      <Script src="/assets/vendor/sheetjs" strategy="lazyOnload"
         integrity="sha384-gx12pQMMYnabkTgbCHqqrT65RwDnXI/f/dU2H9JUmT0KUeiMF5bf+yroQBmX0Nuk" crossOrigin="anonymous" />}
     <Initialize workspace={workspace} section={section} />
   </>;
