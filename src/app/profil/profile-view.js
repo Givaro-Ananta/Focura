@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import TutorialHelpButton from "../../components/tutorial-help-button.js";
 import {
   formatStudentClass,
@@ -10,6 +11,7 @@ import {
 import { openChangePasswordDialog } from "../../modules/auth/password.js";
 import { logoutUser } from "../../services/auth.js";
 import { subscribeOfflineStatus } from "../../utils/offline.js";
+import { setFocusTheme } from "../../utils/focus-theme.js";
 
 const ROLE_CONTEXT = {
   student: { eyebrow: "AKUN SISWA", label: "Siswa" },
@@ -18,10 +20,21 @@ const ROLE_CONTEXT = {
 };
 
 export default function ProfileView({ user, kelas, schoolName, activeTimer = null, homePath }) {
+  const router = useRouter();
+  const isStudent = user.role === "student";
   const [offline, setOffline] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [timerBadge, setTimerBadge] = useState(null);
+
+  useEffect(() => {
+    if (!isStudent) return undefined;
+    const onPageShow = (event) => {
+      if (event.persisted) router.refresh();
+    };
+    window.addEventListener("pageshow", onPageShow);
+    return () => window.removeEventListener("pageshow", onPageShow);
+  }, [isStudent, router]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -37,7 +50,7 @@ export default function ProfileView({ user, kelas, schoolName, activeTimer = nul
     const localDeadline = activeTimer.deadline
       ? Date.now() + activeTimer.deadline - activeTimer.serverNow
       : null;
-    const compute = () => {
+    const compute = (animate = false) => {
       const rem = Math.max(0, localDeadline ? localDeadline - Date.now() : (activeTimer.remainingMs || 0));
       const seconds = Math.ceil(rem / 1000);
       const ready = Boolean(activeTimer.deadline && seconds === 0);
@@ -45,15 +58,15 @@ export default function ProfileView({ user, kelas, schoolName, activeTimer = nul
         .map((part) => String(part).padStart(2, "0"))
         .join(":");
       const label = ready ? "Waktu habis" : activeTimer.deadline ? "Sedang fokus" : "Fokus dijeda";
+      if (isStudent) setFocusTheme(Boolean(activeTimer.deadline && !ready), true, animate);
       setTimerBadge({ label, time });
     };
     compute();
     if (!localDeadline) return undefined;
-    const id = setInterval(compute, 500);
+    const id = setInterval(() => compute(true), 500);
     return () => clearInterval(id);
-  }, [activeTimer]);
+  }, [activeTimer, isStudent]);
 
-  const isStudent = user.role === "student";
   const canChangePassword = user.role === "student" || user.role === "bk";
   const canOpenTutorial = user.role === "student" || user.role === "bk";
   const roleInfo = ROLE_CONTEXT[user.role] || ROLE_CONTEXT.student;

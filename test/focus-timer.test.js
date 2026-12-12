@@ -8,6 +8,7 @@ test("[F-10] Timer mencatat satu kali saat koneksi kembali online", async (t) =>
   const document = new EventTarget();
   const window = new EventTarget();
   const nodes = new Map();
+  document.documentElement = { dataset: {} };
   document.querySelectorAll = () => [];
   document.getElementById = (id) => {
     if (!nodes.has(id)) {

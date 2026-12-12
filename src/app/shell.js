@@ -4,8 +4,9 @@ import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import Script from "next/script";
 import { getPageGuardRedirect } from "../server/guards.js";
-import { createAuthOptions } from "../server/auth.js";
+import { createAuthOptions, focura } from "../server/auth.js";
 import { demoEnabled } from "../server/demo.js";
+import FocusThemeSeed from "../components/focus-theme-seed.js";
 import Initialize from "./initialize.js";
 
 export default async function FocuraShell({ workspace, section, adminLogin = false }) {
@@ -18,10 +19,15 @@ export default async function FocuraShell({ workspace, section, adminLogin = fal
   );
   const googleConfigured = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
   const studentPreview = workspace === "admin" && section === "pratinjau-siswa";
-  const template = await readFile(join(process.cwd(), "src", "templates", "index.html"), "utf8");
+  const studentWorkspace = user?.role === "student" && !user.mustChangePassword && !workspace && !adminLogin;
+  const [template, studentProfile] = await Promise.all([
+    readFile(join(process.cwd(), "src", "templates", "index.html"), "utf8"),
+    studentWorkspace ? focura.profile({ actor: user }).catch(() => null) : null,
+  ]);
   const [login, student, monitor, shared] = template.split("<body>")[1].split("</body>")[0]
     .split(/<!-- workspace:(?:student|monitor|shared) -->/);
   return <>
+    <FocusThemeSeed timer={studentProfile?.activeTimer} />
     <div id="focura" data-demo={demoEnabled || undefined} data-oauth-testing={oauthTesting || undefined}
       data-google-configured={googleConfigured || undefined} data-admin-login={adminLogin || undefined}
       data-workspace={workspace} data-section={section}

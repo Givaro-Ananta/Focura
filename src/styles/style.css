@@ -108,9 +108,13 @@ body {
 }
 
 @media screen {
-  :root:has(#student-app-view.focus-running:not(.hidden)) {
+  :root[data-focus-active="true"] {
+    --focus-surface: #163b9a;
+    --focus-action-bg: #fff;
+    --focus-action-hover: #eaf0ff;
+    --focus-action-text: var(--focus-surface);
     --bg-page: #2454cc;
-    --bg-card: #163b9a;
+    --bg-card: var(--focus-surface);
     --bg-soft: #214bb4;
     --primary: #fff;
     --primary-dark: #eaf0ff;
@@ -123,8 +127,8 @@ body {
     --control-border: #aec6ff;
 
     & :is(.student-intro, .btn-primary, .icon-tile, .nav-item.active, #focus-island, #btn-pause-timer, #btn-reset-timer) {
-      background: #fff;
-      color: #163b9a;
+      background: var(--focus-action-bg);
+      color: var(--focus-action-text);
     }
 
     & .feature-meta {
@@ -137,7 +141,7 @@ body {
 
     & :is(.btn-primary, #btn-pause-timer, #btn-reset-timer):hover:not(:disabled),
     & .student-private-status {
-      background: #eaf0ff;
+      background: var(--focus-action-hover);
     }
 
     & .btn-outline {
@@ -6303,18 +6307,6 @@ th {
     font-variant-numeric: tabular-nums;
   }
 
-  #student-app-view.focus-running #focus-island {
-    border-color: #bfdbfe;
-  }
-
-  #student-app-view.focus-running #focus-island-time {
-    border-inline-start-color: #bfdbfe;
-  }
-
-  #student-app-view.focus-running #focus-island .ui-icon {
-    color: #163b9a;
-  }
-
   #student-app-view:not([data-active-section="fokus"]):has(#focus-island:not([hidden])) .main-area,
   .profile-page:has(.mobile-focus-mini:not([hidden])) .profile-shell {
     padding-bottom: calc(148px + env(safe-area-inset-bottom, 0px));
@@ -6486,45 +6478,106 @@ th {
     pointer-events: none;
   }
 
-  /* Pertahankan token asli bottom nav saat palet fokus aktif agar desain dan kontras tidak terbalik */
-  #student-app-view.focus-running .mobile-bottom-nav {
-    --bg-card: #ffffff;
-    --bg-soft: #f0f4fb;
-    --primary: #2454cc;
-    --primary-dark: #163c9d;
-    --primary-light: #eaf0ff;
-    --primary-border-soft: #bfdbfe;
-    --text-main: #14213a;
-    --text-muted: #4c5b73;
-    --border: #dfe6f0;
+  :root[data-focus-active="true"] {
+    --primary-light: var(--bg-soft);
+    --text-placeholder: var(--text-muted);
+    --border: var(--control-border);
+    --focus-shadow: 0 6px 24px rgb(15 23 42 / 20%);
+    --focus-danger: #ffdedb;
+    background: var(--bg-page);
+
+    & :is(.workspace-dialog, .mobile-header) {
+      background: var(--bg-card);
+      color: var(--text-main);
+    }
+
+    & .student-intro {
+      --focus-action-bg: var(--bg-card);
+      --focus-action-text: var(--text-main);
+    }
+
+    & .student-intro > div p {
+      color: var(--text-muted);
+    }
+
+    & .student-private-status {
+      background: var(--bg-soft);
+    }
+
+    & :is(.profile-page, #student-app-view) :is(.card, .student-intro, .topbar),
+    & :is(.mobile-bottom-nav, .focura-toast, .dropdown-list) {
+      box-shadow: var(--focus-shadow);
+    }
+
+    & :is(#btn-start-timer, #sec-tugas .task-form .btn-primary) {
+      color: var(--focus-surface);
+    }
+
+    & :is(.profile-logout-btn:not(:hover), .form-control[aria-invalid="true"], .workspace-destructive) {
+      border-color: var(--focus-danger);
+    }
+
+    & :is(.profile-logout-btn:not(:hover), .icon-action-btn.is-destructive) {
+      color: var(--focus-danger);
+    }
+
+    & .profile-logout-btn:hover:not(:disabled) {
+      background: var(--danger-light);
+    }
+
+    & .chart-bar.is-task-only {
+      background: var(--control-border);
+    }
+
+    & .mobile-header-help-circle {
+      background: var(--bg-soft);
+      border-color: var(--control-border);
+      color: var(--text-main);
+    }
+
+    & .mobile-header-help:active .mobile-header-help-circle {
+      background: var(--bg-page);
+    }
+
+    & .mobile-bottom-item.is-primary-action .mobile-bottom-icon {
+      color: var(--focus-surface);
+    }
+
+    & :is(#focus-island, .mobile-focus-mini) {
+      background: var(--primary);
+      border-color: var(--control-border);
+      color: var(--focus-surface);
+    }
+
+    & :is(#focus-island, .mobile-focus-mini) .ui-icon {
+      color: inherit;
+    }
+
+    & :is(#focus-island, .mobile-focus-mini) strong {
+      border-inline-start-color: var(--control-border);
+    }
+
+    & .tour-layer {
+      --focus-action-bg: var(--primary);
+      --focus-action-hover: var(--primary-dark);
+      --focus-action-text: var(--bg-card);
+    }
   }
 
-  #student-app-view.focus-running .mobile-header {
-    background: var(--bg-card);
-    border-bottom-color: rgb(255 255 255 / 16%);
-  }
+  @media (prefers-reduced-motion: no-preference) {
+    :root:has(.profile-page.has-mobile-bottom-nav) {
+      view-transition-name: student-palette;
+    }
 
-  #student-app-view.focus-running .mobile-header-eyebrow {
-    color: var(--text-muted);
-  }
+    ::view-transition-new(student-palette) {
+      mask-image: none;
+      animation: focus-palette-fade 160ms ease-out both;
+    }
 
-  #student-app-view.focus-running .mobile-header-back,
-  #student-app-view.focus-running .mobile-header-title {
-    color: var(--text-main);
-  }
-
-  #student-app-view.focus-running .mobile-header-help-circle {
-    background: rgb(255 255 255 / 14%);
-    border-color: var(--control-border);
-    color: #ffffff;
-  }
-
-  #student-app-view.focus-running .mobile-header-help:active .mobile-header-help-circle {
-    background: rgb(255 255 255 / 24%);
-  }
-
-  #student-app-view.focus-running .mobile-header-help:focus-visible {
-    outline-color: #ffffff;
+    @keyframes focus-palette-fade {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
   }
 
   /* Penyesuaian orientasi lanskap pada ponsel */

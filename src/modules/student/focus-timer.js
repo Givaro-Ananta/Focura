@@ -1,5 +1,6 @@
 import { getStudentData, loadStudentData, updateStudentData } from "../../services/storage.js";
 import { isBrowserOffline } from "../../utils/offline.js";
+import { setFocusTheme } from "../../utils/focus-theme.js";
 import { setFeedback, showToast } from "../../utils/ui.js";
 
 function playCompletionChime() {
@@ -77,15 +78,9 @@ export function setupFocusTimer(refreshStudentPanels) {
 
   function updateFocusPalette(running) {
     if (focusRunning === running) return;
-    const initial = focusRunning === undefined;
+    const animate = focusRunning !== undefined;
     focusRunning = running;
-    const applyPalette = () => studentView.classList.toggle("focus-running", focusRunning);
-    if (initial || document.hidden || !document.startViewTransition ||
-        window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      applyPalette();
-      return;
-    }
-    document.startViewTransition(applyPalette);
+    setFocusTheme(running, false, animate);
   }
 
   function render() {

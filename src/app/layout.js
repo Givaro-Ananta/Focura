@@ -10,8 +10,9 @@ export const viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
+  themeColor: [{ media: "(max-width: 767px)", color: "#ffffff" }],
 };
 
 export default function RootLayout({ children }) {
-  return <html lang="id"><body>{children}</body></html>;
+  return <html lang="id" suppressHydrationWarning><body>{children}</body></html>;
 }
