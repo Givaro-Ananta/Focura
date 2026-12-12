@@ -2,7 +2,7 @@
 // adalah DRAF awal yang wajib ditinjau dan disahkan oleh pihak sekolah serta penasihat
 // hukum / pelindungan data (UU No. 27 Tahun 2022) sebelum digunakan di produksi.
 
-export const CONSENT_VERSION = "2.0.0";
+export const CONSENT_VERSION = "2.0.6";
 
 const STUDENT_CONSENT_ITEMS = [
   {

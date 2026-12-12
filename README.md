@@ -30,7 +30,7 @@ Daftar siswa, akun, dan tugas menampilkan maksimal 50 baris per halaman. Pencari
 ### Selamat Datang, tutorial, dan Profil
 
 1. Halaman **Selamat Datang** (`/selamat-datang`) tampil pada setiap sesi masuk baru. Pengguna yang masuk dengan password sementara membuat password baru terlebih dahulu.
-2. Pengguna meninjau **Persetujuan Pengguna** (`/persetujuan`) sebelum membuka ruangnya jika belum menyetujui versi yang berlaku. Versi saat ini adalah `2.0.0`. Pengguna dengan versi lama diminta menyetujui ulang.
+2. Pengguna meninjau **Persetujuan Pengguna** (`/persetujuan`) sebelum membuka ruangnya jika belum menyetujui versi yang berlaku. Versi saat ini adalah `2.0.6`. Pengguna dengan versi lama diminta menyetujui ulang.
 3. Siswa dan Guru BK dapat mengikuti atau melewati tutorial interaktif. Tur dapat dibuka kembali lewat **Lihat Tutorial** di Profil. Admin langsung menuju **Ringkasan** setelah menyelesaikan tahap yang wajib.
 
 Di Profil (`/profil`), pengguna dapat melihat detail akun dan riwayat persetujuan. Siswa dan Guru BK dapat mengubah password dari halaman itu. Di layar ponsel, seluruh ruang siswa, termasuk Profil, memakai tema biru selama timer menunjukkan **Sedang fokus**. Indikator mini menunjukkan sisa waktu di luar halaman Mulai Fokus.
