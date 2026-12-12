@@ -2,6 +2,7 @@ import { getServerSession } from "next-auth";
 import { redirect } from "next/navigation";
 import { getHomePath, getNextOnboardingStep } from "../../constants/onboarding.js";
 import { createAuthOptions } from "../../server/auth.js";
+import SessionHeartbeat from "../../components/session-heartbeat.js";
 import WelcomeCard from "./welcome-card.js";
 
 export const dynamic = "force-dynamic";
@@ -18,5 +19,5 @@ export default async function SelamatDatangPage() {
   if (user.mustChangePassword) redirect(getHomePath(user));
   if (user.welcome_seen_at) redirect(getNextOnboardingStep(user));
 
-  return <WelcomeCard user={user} />;
+  return <><SessionHeartbeat /><WelcomeCard user={user} /></>;
 }

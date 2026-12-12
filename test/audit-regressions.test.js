@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { APP_CONFIG } from "../src/constants/config.js";
 import { CONSENT_VERSION, hasValidConsent } from "../src/constants/consent.js";
 import { getNextOnboardingStep, isTutorialPending, ONBOARDING_ROUTES } from "../src/constants/onboarding.js";
@@ -9,6 +9,7 @@ import { createFocura, hashPassword } from "../src/server/focura.js";
 
 const PASSWORD = "Password123!";
 const passwordHash = await hashPassword(PASSWORD);
+const newDevice = () => ({ deviceHash: randomBytes(32).toString("hex") });
 const googleProfile = (account) => ({ email: account.email, email_verified: true, sub: "google-" + account.id });
 
 export function createAuditFixture({ ioDelayMs = 0, demo = false, consentVersion = CONSENT_VERSION } = {}) {
@@ -78,11 +79,11 @@ export function createAuditFixture({ ioDelayMs = 0, demo = false, consentVersion
   };
 
   const service = createFocura(store, { now: () => clock, masterEmail: admin.email, demo, consentVersion });
-  const login = async (entry, password = PASSWORD) => {
+  const login = async (entry, password = PASSWORD, device = newDevice()) => {
     const cur = tables.Akun.find((a) => a.id === entry.id) || entry;
     const sid = cur.role !== "admin"
-      ? await service.startPasswordSession(cur.role, cur.nis || cur.nip, password)
-      : await service.startSession(googleProfile(cur));
+      ? await service.startPasswordSession(cur.role, cur.nis || cur.nip, password, device)
+      : await service.startSession(googleProfile(cur), device);
     return { sid, ctx: await service.context(sid) };
   };
 
@@ -438,16 +439,21 @@ test("[B7] Touch lastSeenAt yang bersamaan hemat penulisan dan tidak menghidupka
   const { service, login, studentA, tables, advanceTime, store } = createAuditFixture();
   const { sid } = await login(studentA);
   delete tables.Sesi[0].lastSeenAt;
-  advanceTime(5 * 60_000);
+  tables.Sesi[0].startedAt = String(tables.Sesi[0].startedAt);
+  tables.Sesi[0].expiresAt = String(tables.Sesi[0].expiresAt);
   const write = store.write;
   let writes = 0;
   store.write = async (changes) => {
     writes++;
     await write(changes);
   };
+  advanceTime(119_999);
+  await service.context(sid);
+  assert.equal(writes, 0);
+  advanceTime(1);
   await Promise.all([service.context(sid), service.context(sid), service.context(sid)]);
   assert.equal(writes, 1);
-  advanceTime(5 * 60_000);
+  advanceTime(2 * 60_000);
   const revoke = service.endSession(sid);
   await assert.rejects(service.context(sid), { status: 401 });
   await revoke;
@@ -529,12 +535,14 @@ test("[B7] Satu sesi aktif per akun: tolak perangkat kedua, aman terhadap kreden
   const { SESSION_IDLE_MS } = await import("../src/server/focura.js");
   const { service, login, studentA, studentB, bkA, admin, tables, advanceTime } = createAuditFixture();
 
-  // 1. Login pertama berhasil; login kedua dengan kredensial benar ditolak 409 SessionActive & sesi pertama tetap valid
+  // 1. Login pertama berhasil; login kedua dari perangkat berbeda ditolak 409 SessionActive & sesi pertama tetap valid
   const first = await login(studentA);
+  const rowCount = tables.Sesi.length;
   await assert.rejects(
-    service.startPasswordSession("student", studentA.nis, PASSWORD),
-    (err) => err.status === 409 && err.code === "SessionActive",
+    service.startPasswordSession("student", studentA.nis, PASSWORD, newDevice()),
+    (err) => err.status === 409 && err.code === "SessionActive" && err.retryAfterMinutes === 10,
   );
+  assert.equal(tables.Sesi.length, rowCount);
   assert.equal((await service.context(first.sid)).actor.id, studentA.id);
   // failedAttempts tidak bertambah akibat SessionActive
   assert.equal(tables.Akun.find((a) => a.id === studentA.id).failedAttempts || 0, 0);
@@ -548,6 +556,7 @@ test("[B7] Satu sesi aktif per akun: tolak perangkat kedua, aman terhadap kreden
     service.startPasswordSession("student", studentA.nis, "PasswordSalah99"),
     (err) => err.status === 401 && err.code === "InvalidCredentials",
   );
+  assert.equal(tables.Sesi.length, rowCount);
 
   // 4. Setelah logout, login baru diterima
   await service.endSession(first.sid);
@@ -576,8 +585,8 @@ test("[B7] Satu sesi aktif per akun: tolak perangkat kedua, aman terhadap kreden
 
   // 7. Dua login bersamaan menghasilkan tepat satu sesi
   const [r1, r2] = await Promise.allSettled([
-    service.startPasswordSession("student", studentA.nis, PASSWORD),
-    service.startPasswordSession("student", studentA.nis, PASSWORD),
+    service.startPasswordSession("student", studentA.nis, PASSWORD, newDevice()),
+    service.startPasswordSession("student", studentA.nis, PASSWORD, newDevice()),
   ]);
   const fulfilled = [r1, r2].filter((r) => r.status === "fulfilled");
   const rejected = [r1, r2].filter((r) => r.status === "rejected");
@@ -586,10 +595,10 @@ test("[B7] Satu sesi aktif per akun: tolak perangkat kedua, aman terhadap kreden
   assert.equal(rejected[0].reason.status, 409);
   assert.equal(rejected[0].reason.code, "SessionActive");
 
-  // 8. Admin mengikuti aturan yang sama (Google OAuth)
+  // 8. Admin mengikuti aturan yang sama (Google OAuth) saat perangkat berbeda
   const adm1 = await login(admin);
   await assert.rejects(
-    service.startSession(googleProfile(admin)),
+    service.startSession(googleProfile(admin), newDevice()),
     (err) => err.status === 409 && err.code === "SessionActive",
   );
   assert.equal((await service.context(adm1.sid)).actor.id, admin.id);
@@ -601,6 +610,51 @@ test("[B7] Satu sesi aktif per akun: tolak perangkat kedua, aman terhadap kreden
   assert.notEqual(d1.sid, d2.sid);
   assert.equal((await demoFx.service.context(d1.sid)).actor.id, demoFx.studentA.id);
   assert.equal((await demoFx.service.context(d2.sid)).actor.id, demoFx.studentA.id);
+});
+
+test("[B7] Login ulang dari perangkat yang sama mengganti sesi dan baris lama tanpa hash tidak mengunci", async () => {
+  const { service, login, studentA, tables, now } = createAuditFixture();
+  const device = newDevice();
+  const legacy = {
+    id: "ghost-unbound", accountId: studentA.id, startedAt: now(), expiresAt: now() + 60_000,
+  };
+  tables.Sesi.push(legacy);
+  const first = await login(studentA, PASSWORD, device);
+  assert.equal(tables.Sesi.find(({ id }) => id === legacy.id).revokedAt, now());
+  const replacement = await login(studentA, PASSWORD, device);
+  await assert.rejects(service.context(first.sid), { status: 401 });
+  assert.equal((await service.context(replacement.sid)).actor.id, studentA.id);
+  assert.equal(tables.Sesi.find(({ id }) => id === replacement.sid).deviceHash, device.deviceHash);
+});
+
+test("[B7] Kegagalan setelah pembuatan sesi mencabut baris sesi sehingga tidak meninggalkan sesi yatim", async () => {
+  const { service, studentA, tables } = createAuditFixture();
+  await assert.rejects(
+    service.createPasswordSession("student", studentA.nis, PASSWORD, {
+      deviceId: "device-gagal-tengah-jalan",
+      afterWrite() {
+        throw new Error("Simulasi kegagalan pasca-tulis");
+      },
+    }),
+    /Simulasi kegagalan/,
+  );
+  assert.equal(tables.Sesi.length, 1);
+  assert.ok(tables.Sesi[0].revokedAt, "Sesi yang gagal setelah ditulis wajib langsung dicabut");
+  await assert.rejects(service.context(tables.Sesi[0].id), { status: 401 });
+  // Login berikutnya dari perangkat lain tidak terblokir
+  const nextSid = await service.startPasswordSession("student", studentA.nis, PASSWORD, { deviceId: "device-lain" });
+  assert.equal((await service.context(nextSid)).actor.id, studentA.id);
+});
+
+test("[B7] Sesi dari lingkungan lain tidak mengunci login di spreadsheet yang sama", async () => {
+  const { store, studentA, now } = createAuditFixture();
+  const local = createFocura(store, { now, sessionScope: "http://127.0.0.1:3000" });
+  const deployed = createFocura(store, { now, sessionScope: "https://contoh.test" });
+  const localId = await local.startPasswordSession("student", studentA.nis, PASSWORD, newDevice());
+  const deployedId = await deployed.startPasswordSession("student", studentA.nis, PASSWORD, newDevice());
+  assert.equal((await local.context(localId)).actor.id, studentA.id);
+  assert.equal((await deployed.context(deployedId)).actor.id, studentA.id);
+  await assert.rejects(deployed.context(localId), { status: 401 });
 });
 
 test("[F-05] Pruning sesi menghormati masa retensi dan dilakukan maksimal sekali per jam", async () => {

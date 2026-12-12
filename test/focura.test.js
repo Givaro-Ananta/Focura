@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { createDemoStore, demoProfile } from "../src/server/demo.js";
 import { createFocura, hashPassword, SESSION_AGE } from "../src/server/focura.js";
 import { CONSENT_VERSION, getConsentItemsForUser, hasValidConsent, requiresParentalNotice } from "../src/constants/consent.js";
@@ -78,7 +78,8 @@ test("Google login is for Admin only and requires a verified, allowlisted email"
   const access = await actor(admin);
   await service.saveAccount(access, { email: newAdmin.email, fullName: "Admin Dua", role: "admin" });
   await assert.rejects(service.startSession({ ...newAdmin, email_verified: false }), { status: 403 });
-  const attempts = await Promise.allSettled([service.startSession(newAdmin), service.startSession(newAdmin)]);
+  const attempts = await Promise.allSettled(Array.from({ length: 2 }, () =>
+    service.startSession(newAdmin, { deviceHash: randomBytes(32).toString("hex") })));
   assert.equal(attempts.filter(({ status }) => status === "fulfilled").length, 1);
   assert.equal(attempts.find(({ status }) => status === "rejected").reason.code, "SessionActive");
   assert.equal(tables.Akun.filter((account) => account.email === "admin2@example.test").length, 1);

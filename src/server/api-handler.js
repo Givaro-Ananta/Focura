@@ -97,6 +97,13 @@ export function createApiHandler({
       const joinedPath = path.join("/");
       const publicResult = await handlePublic(request, joinedPath);
       if (publicResult) return publicResult;
+      if (request.method === "POST" && joinedPath === "me/logout") {
+        if (!sameOrigin(request)) return json({ error: "Asal permintaan tidak valid." }, 403);
+        const secret = nextAuthSecret ?? process.env.NEXTAUTH_SECRET;
+        const token = secret ? await getToken({ req: request, secret }) : null;
+        await focura.endSession(token?.focuraSessionId);
+        return json({ ok: true });
+      }
       const route = routes.find(([method, pattern]) => method === request.method && pattern.test(joinedPath));
       if (!route) return json({ error: "Layanan tidak ditemukan." }, 404);
       const [method, pattern, role, action] = route;

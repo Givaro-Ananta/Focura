@@ -1,6 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createSheetsStore } from "../src/server/sheets.js";
+import { createFocura, hashPassword } from "../src/server/focura.js";
+import { getPageGuardRedirect } from "../src/server/guards.js";
+import { decode, encode } from "next-auth/jwt";
 
 test("[F-05] Sheets melewati JSON rusak, menghormati TTL, dan membatalkan cache sesudah batch", async (t) => {
   let time = 0;
@@ -60,4 +63,55 @@ test("[F-05] Backoff mengulang 429/5xx dan menyampaikan galat kuota", async () =
   assert.equal(tries, 3);
   assert.equal(sleeps.length, 2);
   assert.ok(sleeps[1] > sleeps[0]);
+});
+
+test("[B7] JWT baru tetap terbaca pada request pertama ke instance dengan cache Sesi lama", async () => {
+  const password = "Password-uji-b7";
+  const account = {
+    id: "siswa-uji", fullName: "Siswa uji", role: "student", nis: "001",
+    enabled: true, schoolId: "sekolah-uji", passwordHash: await hashPassword(password),
+  };
+  const rows = { Akun: [[account.id, JSON.stringify(account)]], Sesi: [], Consents: [] };
+  const tables = Object.keys(rows);
+  let sessionReads = 0;
+  const now = () => 1_790_000_000_000;
+  const storeOptions = {
+    connect: () => ({ data: "data-uji", allowlist: "email-uji" }),
+    now,
+    async send(_, path, payload) {
+      if (path.startsWith("/values/Email")) return {};
+      if (path.startsWith("/values:batchGet")) {
+        const requested = new URL(path, "https://sheets.test").searchParams.getAll("ranges").map((r) => r.split("!")[0]);
+        if (requested.includes("Sesi")) sessionReads++;
+        return { valueRanges: requested.map((table) => ({ values: structuredClone(rows[table]) })) };
+      }
+      if (path.startsWith("?fields=")) {
+        return { sheets: tables.map((title, sheetId) => ({ properties: { title, sheetId, gridProperties: { rowCount: 100 } } })) };
+      }
+      assert.equal(path, ":batchUpdate");
+      for (const { updateCells } of payload.requests) {
+        rows[tables[updateCells.start.sheetId]][updateCells.start.rowIndex - 1] =
+          updateCells.rows[0].values.map((v) => v.userEnteredValue.stringValue);
+      }
+      return {};
+    },
+  };
+  const writer = createFocura(createSheetsStore(storeOptions), { now });
+  const readerStore = createSheetsStore(storeOptions);
+  const reader = createFocura(readerStore, { now });
+  await readerStore.read("Sesi");
+  const device = { deviceHash: "a".repeat(64) };
+  const id = await writer.startPasswordSession("student", account.nis, password, device);
+  const secret = "hanya-untuk-tes-login-sintetis";
+  const jwt = await encode({ token: { focuraSessionId: id }, secret });
+  const token = await decode({ token: jwt, secret });
+  const readsBefore = sessionReads;
+  const access = await reader.context(token.focuraSessionId);
+  assert.equal(sessionReads - readsBefore, 1);
+  assert.equal(access.actor.id, account.id);
+  assert.equal(getPageGuardRedirect(access.actor, { workspace: "" }), "/selamat-datang");
+  assert.equal(access.session.confirmedAt, now());
+  const replacement = await writer.startPasswordSession("student", account.nis, password, device);
+  assert.notEqual(replacement, id);
+  assert.equal((await writer.context(replacement)).actor.id, account.id);
 });

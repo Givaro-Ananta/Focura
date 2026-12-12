@@ -4,6 +4,7 @@ import { getHomePath } from "../../constants/onboarding.js";
 import { createAuthOptions, focura } from "../../server/auth.js";
 import { getPageGuardRedirect } from "../../server/guards.js";
 import FocusThemeSeed from "../../components/focus-theme-seed.js";
+import SessionHeartbeat from "../../components/session-heartbeat.js";
 import ProfileView from "./profile-view.js";
 
 export const dynamic = "force-dynamic";
@@ -45,6 +46,7 @@ export default async function ProfilPage() {
   const details = await loadProfileDetails(user);
   return <>
     <FocusThemeSeed timer={user.role === "student" ? details.activeTimer : null} />
+    <SessionHeartbeat />
     <ProfileView
       user={user}
       kelas={details.kelas}

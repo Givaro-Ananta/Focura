@@ -3,13 +3,15 @@ import { syncDropdown } from "../../utils/dropdowns.js";
 import { escapeHtml, setFeedback, setPasswordVisibility, showDialog, wirePasswordToggle } from "../../utils/ui.js";
 import { pagePath } from "../../constants/workspaces.js";
 import { getHomePath, getNextOnboardingStep, ONBOARDING_ROUTES } from "../../constants/onboarding.js";
+import { sessionActiveMessage } from "../../constants/session.js";
+
+const SESSION_FAILED_MESSAGE = "Login berhasil diproses tetapi sesi gagal dibuat. Coba lagi.";
 
 const LOGIN_ERRORS = {
   InvalidCredentials: "NIS/NIP atau password salah. Periksa kembali isianmu.",
   CredentialsSignin: "NIS/NIP atau password salah. Periksa kembali isianmu.",
   AccountLocked: "Terlalu banyak percobaan. Coba lagi beberapa menit lagi atau minta reset password.",
   RateLimited: "Terlalu banyak percobaan masuk. Coba lagi beberapa menit lagi.",
-  SessionActive: "Akun ini sedang digunakan di perangkat lain. Keluar dari perangkat tersebut, atau tunggu hingga sesinya berakhir, lalu coba lagi.",
   RegistrationPending: "Pendaftaranmu masih menunggu persetujuan. Hubungi Guru BK atau Admin.",
   AccessDisabled: "Akun ini belum aktif atau dinonaktifkan. Hubungi Guru BK atau Admin.",
   PasswordLoginOnly: "Akun siswa dan Guru BK masuk dengan NIS/NIP dan password.",
@@ -29,7 +31,6 @@ const ADMIN_ERRORS = {
   AccessDenied: "Akun ini tidak memiliki akses admin. Coba akun Google lain.",
   AccessIncomplete: "Akun ini tidak memiliki akses admin. Coba akun Google lain.",
   PasswordLoginOnly: "Akun ini tidak memiliki akses admin. Coba akun Google lain.",
-  SessionActive: "Akun ini sedang digunakan di perangkat lain. Keluar dari perangkat tersebut, atau tunggu hingga sesinya berakhir, lalu coba lagi.",
   RateLimited: "Terlalu banyak percobaan masuk. Coba lagi beberapa menit lagi.",
   OAuthCallback: "Proses masuk dibatalkan. Silakan coba lagi.",
   Callback: "Proses masuk dibatalkan. Silakan coba lagi.",
@@ -261,11 +262,15 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
     const query = new URLSearchParams(window.location.search);
     const error = query.get("error");
     if (error) {
+      const activeMessage = error === "SessionActive" ? sessionActiveMessage(query.get("retryAfterMinutes")) : "";
+      if (!activeMessage && !LOGIN_ERRORS[error] && !ADMIN_ERRORS[error]) {
+        console.error("Login gagal dengan kode:", error);
+      }
       if (adminLogin) {
         setAlert("");
-        setFieldError(adminError, null, ADMIN_ERRORS[error] || LOGIN_ERRORS[error] || "Proses masuk dibatalkan. Silakan coba lagi.");
+        setFieldError(adminError, null, activeMessage || ADMIN_ERRORS[error] || LOGIN_ERRORS[error] || SESSION_FAILED_MESSAGE);
       } else {
-        setAlert(LOGIN_ERRORS[error] || "Login tidak dapat diselesaikan. Silakan coba lagi.");
+        setAlert(activeMessage || LOGIN_ERRORS[error] || SESSION_FAILED_MESSAGE);
       }
     }
     if (query.get("pendaftaran") === "tertunda") {
@@ -548,26 +553,53 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
           hasCredentialError = true;
           setFieldError(passwordError, password, roleCopy[role].invalidLogin);
           identifier.setAttribute("aria-invalid", "true");
+        } else if (result.error === "SessionActive") {
+          setAlert(sessionActiveMessage(result.retryAfterMinutes));
+        } else if (LOGIN_ERRORS[result.error]) {
+          setAlert(LOGIN_ERRORS[result.error]);
         } else {
-          setAlert(LOGIN_ERRORS[result.error] || "Login tidak dapat diselesaikan. Silakan coba lagi.");
+          console.error("Login gagal:", result.error, { status: result.status });
+          setAlert(SESSION_FAILED_MESSAGE);
         }
         setBusy(false);
         return;
       }
-      let targetUrl = result?.url || destination();
+      if (!result?.ok) {
+        console.error("Login tidak menghasilkan sesi:", result?.error || "UnknownLoginError", { status: result?.status });
+        setAlert(SESSION_FAILED_MESSAGE);
+        setBusy(false);
+        return;
+      }
+      let sessionUser = null;
       try {
-        const sessionUser = await getActiveSession();
-        if (sessionUser && !sessionUser.mustChangePassword) {
-          const nextStep = getNextOnboardingStep(sessionUser);
-          if (nextStep !== getHomePath(sessionUser) && nextStep !== ONBOARDING_ROUTES.tutorial) {
-            targetUrl = nextStep;
-          }
+        sessionUser = await getActiveSession();
+      } catch (sessionError) {
+        console.error("Pemeriksaan sesi pasca-login gagal:", sessionError?.code || sessionError?.message || "SessionCheckFailed");
+      }
+      if (!sessionUser) {
+        console.error("Sesi tidak aktif setelah kredensial diterima.", { status: result.status, url: result.url });
+        setAlert(SESSION_FAILED_MESSAGE);
+        setBusy(false);
+        return;
+      }
+      let targetUrl = result.url || destination();
+      try {
+        const parsedTarget = new URL(targetUrl, window.location.href);
+        if (parsedTarget.searchParams.has("error") || parsedTarget.pathname === "/masuk-admin") {
+          targetUrl = getHomePath(sessionUser);
         }
       } catch {
-        // Fallback ke tujuan default; initializeApp tetap memeriksa alur onboarding.
+        targetUrl = getHomePath(sessionUser);
+      }
+      if (!sessionUser.mustChangePassword) {
+        const nextStep = getNextOnboardingStep(sessionUser);
+        if (nextStep !== getHomePath(sessionUser) && nextStep !== ONBOARDING_ROUTES.tutorial) {
+          targetUrl = nextStep;
+        }
       }
       window.location.assign(targetUrl);
     } catch (error) {
+      console.error("Login gagal dimulai:", error?.code || error?.message || "LoginRequestFailed");
       setAlert(error.message || "Login gagal dimulai. Silakan coba lagi.");
       setBusy(false);
     }
@@ -581,8 +613,13 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
     if (demo) {
       const destinations = { admin: "/admin", bk: "/bk", student: "/", "student-other": "/" };
       try {
-        await loginUser("demo", destinations[demoAccount.value] || "/", { demoAccount: demoAccount.value });
-      } catch {
+        const result = await loginUser("demo", destinations[demoAccount.value] || "/", { demoAccount: demoAccount.value });
+        if (result?.error) {
+          console.error("Login demo gagal:", result.error);
+          setAlert(LOGIN_ERRORS[result.error] || SESSION_FAILED_MESSAGE);
+        }
+      } catch (error) {
+        console.error("Login demo gagal:", error?.code || error?.message || "DemoLoginFailed");
         setAlert("Login demo gagal dimulai. Silakan coba lagi.");
       }
       return;
@@ -594,8 +631,16 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
     googleButton.disabled = true;
     googleLabel.textContent = "Menghubungkan ke Google...";
     try {
-      await loginUser("google", "/admin");
-    } catch {
+      const result = await loginUser("google", "/admin");
+      if (result?.error) {
+        console.error("Login Google gagal:", result.error);
+        googleButton.classList.remove("is-loading");
+        googleButton.disabled = !googleConfigured;
+        googleLabel.textContent = googleConfigured ? "Masuk dengan Google" : "Google OAuth belum tersedia";
+        setFieldError(adminError, null, ADMIN_ERRORS[result.error] || LOGIN_ERRORS[result.error] || SESSION_FAILED_MESSAGE);
+      }
+    } catch (error) {
+      console.error("Login Google gagal:", error?.code || error?.message || "GoogleLoginFailed");
       googleButton.classList.remove("is-loading");
       googleButton.disabled = !googleConfigured;
       googleLabel.textContent = googleConfigured ? "Masuk dengan Google" : "Google OAuth belum tersedia";

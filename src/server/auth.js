@@ -2,7 +2,9 @@ import Google from "next-auth/providers/google";
 import Credentials from "next-auth/providers/credentials";
 import { createDemoStore, demoEnabled, demoProfile, demoProfiles } from "./demo.js";
 import { createFocura, isAppError, SESSION_AGE } from "./focura.js";
+import { readDeviceIdFromRequest } from "./login-response.js";
 import { resolveClientIp } from "./rate-limit.js";
+import { enforceSingleSession } from "./session-policy.js";
 import { sheets } from "./sheets.js";
 
 const googleProvider = typeof Google === "function" ? Google : Google.default;
@@ -14,6 +16,8 @@ const key = Symbol.for("focura.service");
 const options = {
   masterEmail: demoEnabled ? demoProfile.email : process.env.FOCURA_MASTER_EMAIL,
   demo: demoEnabled,
+  singleSession: enforceSingleSession(),
+  sessionScope: URL.canParse(process.env.NEXTAUTH_URL) ? new URL(process.env.NEXTAUTH_URL).origin : undefined,
 };
 
 function resolveFocura() {
@@ -22,20 +26,18 @@ function resolveFocura() {
     // Jika server dev lama sudah terlanjur menyimpan instance tanpa storeKey, pertahankan agar sesi demo aktif tidak hilang.
     if (existing && !globalThis[storeKey]) return existing;
     const store = (globalThis[storeKey] ??= createDemoStore());
-    if (existing && typeof existing.profile === "function" && typeof existing.revokeAccountSessions === "function") return existing;
+    if (typeof existing?.createPasswordSession === "function") return existing;
     return (globalThis[key] = createFocura(store, options));
   }
-  if (existing && typeof existing.profile === "function" && typeof existing.revokeAccountSessions === "function") return existing;
+  if (typeof existing?.createPasswordSession === "function") return existing;
   return (globalThis[key] = createFocura(sheets, options));
 }
 
 export const focura = resolveFocura();
 
 export const googleConfigured = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
-const errorPath = demoEnabled ? "/" : "/masuk-admin";
-
-function providers() {
-  if (demoEnabled) {
+function providers(login, service, isDemo) {
+  if (isDemo) {
     return [credentialsProvider({ id: "demo", name: demoProfile.name, credentials: { demoAccount: { type: "text" } },
       authorize(credentials) {
         const id = credentials?.demoAccount || "admin";
@@ -48,14 +50,34 @@ function providers() {
   const list = [credentialsProvider({
     id: "password",
     name: "NIS/NIP",
-    credentials: { role: { type: "text" }, identifier: { type: "text" }, password: { type: "password" } },
+    credentials: {
+      role: { type: "text" },
+      identifier: { type: "text" },
+      password: { type: "password" },
+      deviceId: { type: "text" },
+    },
     async authorize(credentials, req) {
       try {
         const clientIp = resolveClientIp(req);
-        const focuraSessionId = await focura.startPasswordSession(credentials?.role, credentials?.identifier, credentials?.password, { clientIp });
-        return { id: focuraSessionId, focuraSessionId };
+        const deviceId = credentials?.deviceId || readDeviceIdFromRequest(req) || login.deviceId;
+        const session = await service.createPasswordSession(
+          credentials?.role,
+          credentials?.identifier,
+          credentials?.password,
+          { id: login.id, clientIp, deviceId },
+        );
+        login.createdSessionId = session.id;
+        return {
+          id: session.id,
+          focuraSessionId: session.id,
+          expiresAt: session.expiresAt,
+          accountId: session.accountId,
+        };
       } catch (error) {
-        if (isAppError(error)) throw new Error(error.code || "InvalidCredentials");
+        if (isAppError(error)) {
+          if (error.retryAfterMinutes) login.retryAfterMinutes = error.retryAfterMinutes;
+          throw new Error(error.code || "InvalidCredentials");
+        }
         console.error("Pemeriksaan login NIS/NIP gagal.", error.code || error.name);
         throw new Error("ServiceUnavailable");
       }
@@ -65,55 +87,80 @@ function providers() {
   return list;
 }
 
-const authOptions = {
+const baseAuthOptions = {
   secret: process.env.NEXTAUTH_SECRET,
   pages: { signIn: "/", error: demoEnabled ? "/" : "/masuk-admin" },
   session: { strategy: "jwt", maxAge: SESSION_AGE },
   callbacks: {
-    async jwt({ token, account }) {
-      return account ? { focuraSessionId: account.focuraSessionId } : token;
-    },
-    async session({ session, token }) {
-      try {
-        const { actor } = await focura.context(token.focuraSessionId);
-        return { expires: session.expires, user: actor };
-      } catch (error) {
-        if (!isAppError(error)) console.error("Pemeriksaan sesi gagal.", error.code || error.name);
-        return {};
-      }
-    },
     redirect({ url, baseUrl }) {
       const target = URL.canParse(url, baseUrl) ? new URL(url, baseUrl) : null;
       return target?.origin === baseUrl ? target.href : baseUrl;
     },
-    async signIn({ account, profile, user }) {
-      if (account?.provider === "password") {
-        account.focuraSessionId = user.focuraSessionId;
-        return true;
-      }
-      if (account?.provider !== (demoEnabled ? "demo" : "google")) return false;
-      try {
-        account.focuraSessionId = await focura.startSession(demoEnabled ? demoProfiles[user.id] : profile);
-        return true;
-      } catch (error) {
-        if (isAppError(error)) {
-          if (error.code === "SessionActive") return `${errorPath}?error=SessionActive`;
-          if (error.code === "SheetsQuotaExceeded") return `${errorPath}?error=SheetsQuotaExceeded`;
-          if (error.code === "PasswordLoginOnly") return "/?error=PasswordLoginOnly";
-          return error.message.includes("belum lengkap") ? "/?error=AccessIncomplete" : false;
-        }
-        console.error("Pemeriksaan akses Google gagal.", error.code || error.name);
-        return "/?error=ServiceUnavailable";
-      }
-    },
-  },
-  events: {
-    async signOut({ token }) {
-      await focura.endSession(token?.focuraSessionId);
-    },
   },
 };
 
-export function createAuthOptions() {
-  return { ...authOptions, providers: providers() };
+export function createAuthOptions(login = {}, { service = focura, demo = demoEnabled } = {}) {
+  return {
+    ...baseAuthOptions,
+    pages: { signIn: "/", error: demo ? "/" : "/masuk-admin" },
+    providers: providers(login, service, demo),
+    callbacks: {
+      ...baseAuthOptions.callbacks,
+      jwt({ token, user, account }) {
+        if (!account) return token;
+        const issued = account.focuraSession || user;
+        return {
+          focuraSessionId: issued?.focuraSessionId || issued?.id || login.id,
+          expiresAt: issued?.expiresAt,
+          accountId: issued?.accountId,
+        };
+      },
+      async signIn({ account, profile, user }) {
+        if (account?.provider === "password") return Boolean(user?.focuraSessionId);
+        if (account?.provider !== (demo ? "demo" : "google")) return false;
+        try {
+          const session = await service.createSession(demo ? demoProfiles[user.id] : profile, {
+            id: login.id,
+            deviceId: login.deviceId,
+          });
+          login.createdSessionId = session.id;
+          account.focuraSession = {
+            focuraSessionId: session.id,
+            expiresAt: session.expiresAt,
+            accountId: session.accountId,
+          };
+          return true;
+        } catch (error) {
+          const known = isAppError(error);
+          if (!known) console.error("Pemeriksaan akses Google gagal.", error.code || error.name);
+          const publicError = known && error.code === "PasswordLoginOnly";
+          const code = known
+            ? error.code || (error.message.includes("belum lengkap") ? "AccessIncomplete" : "AccessDenied")
+            : "ServiceUnavailable";
+          const params = new URLSearchParams({ error: code });
+          if (error.retryAfterMinutes) params.set("retryAfterMinutes", String(error.retryAfterMinutes));
+          return `${publicError || demo ? "/" : "/masuk-admin"}?${params}`;
+        }
+      },
+      async session({ session, token }) {
+        try {
+          const { actor } = await service.context(token?.focuraSessionId);
+          return { expires: session.expires, user: actor };
+        } catch (error) {
+          if (!isAppError(error)) console.error("Pemeriksaan sesi gagal.", error.code || error.name);
+          return {};
+        }
+      },
+    },
+    events: {
+      async signOut({ token }) {
+        try {
+          await service.endSession(token?.focuraSessionId);
+        } catch (error) {
+          login.signOutError = error;
+          throw error;
+        }
+      },
+    },
+  };
 }

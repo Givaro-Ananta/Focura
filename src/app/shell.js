@@ -7,6 +7,7 @@ import { getPageGuardRedirect } from "../server/guards.js";
 import { createAuthOptions, focura } from "../server/auth.js";
 import { demoEnabled } from "../server/demo.js";
 import FocusThemeSeed from "../components/focus-theme-seed.js";
+import SessionHeartbeat from "../components/session-heartbeat.js";
 import Initialize from "./initialize.js";
 
 export default async function FocuraShell({ workspace, section, adminLogin = false }) {
@@ -28,6 +29,7 @@ export default async function FocuraShell({ workspace, section, adminLogin = fal
     .split(/<!-- workspace:(?:student|monitor|shared) -->/);
   return <>
     <FocusThemeSeed timer={studentProfile?.activeTimer} />
+    {user && <SessionHeartbeat />}
     <div id="focura" data-demo={demoEnabled || undefined} data-oauth-testing={oauthTesting || undefined}
       data-google-configured={googleConfigured || undefined} data-admin-login={adminLogin || undefined}
       data-workspace={workspace} data-section={section}

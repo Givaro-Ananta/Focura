@@ -3,11 +3,18 @@ import { promisify } from "node:util";
 import { APP_CONFIG } from "../constants/config.js";
 import { CONSENT_VERSION, getConsentItemsForUser } from "../constants/consent.js";
 import { driveLinks, JAKARTA, PRIORITIES, rplActivityCount, SURVEY_ITEMS } from "../constants/learning-rules.js";
+import { sessionActiveMessage, SESSION_TOUCH_MS } from "../constants/session.js";
+import {
+  activeSessionUntil,
+  hashDeviceId,
+  isSessionConfirmed,
+  SESSION_IDLE_MS,
+  sessionTimestamp,
+  UNCONFIRMED_SESSION_TTL_MS,
+} from "./session-policy.js";
 
 export const SESSION_AGE = 8 * 60 * 60;
-// KEBIJAKAN: batas idle default 30 menit tanpa aktivitas; pertimbangkan 10–15 menit bila komputer lab sekolah dipakai bergantian.
-export const SESSION_IDLE_MS = 30 * 60_000;
-const LAST_SEEN_THROTTLE_MS = 5 * 60_000;
+export { SESSION_IDLE_MS, UNCONFIRMED_SESSION_TTL_MS };
 const SESSION_RETENTION_MS = 7 * 86_400_000;
 const SESSION_PRUNE_INTERVAL_MS = 60 * 60_000;
 // KEBIJAKAN: pencatatan hingga 15 menit setelah tenggat masih dihitung; selebihnya sesi dibuang.
@@ -31,7 +38,6 @@ const COMMON_PASSWORDS = new Set([
   "admin123", "focura123", "siswa123",
   "00000000", "11111111",
 ]);
-const SESSION_ACTIVE_MESSAGE = "Akun ini sedang digunakan di perangkat lain. Keluar dari perangkat tersebut, atau tunggu hingga sesinya berakhir, lalu coba lagi.";
 const identifierField = { student: "nis", bk: "nip" };
 let decoyHash;
 const localConsentSalt = randomBytes(32);
@@ -141,9 +147,7 @@ function checkTeacherRegistration(account) {
 }
 
 function liveSession(session, time, idleTimeoutMs = SESSION_IDLE_MS) {
-  if (!session || session.revokedAt || session.expiresAt <= time) return false;
-  const lastActivity = session.lastSeenAt ?? session.startedAt ?? 0;
-  return (time - lastActivity) < idleTimeoutMs;
+  return activeSessionUntil(session, time, idleTimeoutMs) > 0;
 }
 
 function learningData(records, time) {
@@ -299,7 +303,10 @@ function updateTimer(input, own, time, create, owner) {
   }
 }
 
-export function createFocura(store, { masterEmail = "", now = Date.now, demo = false, consentVersion = CONSENT_VERSION, idleTimeoutMs = SESSION_IDLE_MS } = {}) {
+export function createFocura(store, {
+  masterEmail = "", now = Date.now, demo = false, consentVersion = CONSENT_VERSION,
+  idleTimeoutMs = SESSION_IDLE_MS, singleSession = true, sessionScope,
+} = {}) {
   let pendingWrite = Promise.resolve();
   let lastSessionPruneAt = -Infinity;
   const master = emailAddress(masterEmail);
@@ -353,9 +360,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
       .map((session) => ["Sesi", session, "delete"]);
   }
 
-  async function loginAccount(profile) {
-    const email = googleEmail(profile);
-    const [allowed, { Akun }] = await Promise.all([store.emails(), store.read("Akun")]);
+  function loginAccount(profile, email, Akun, allowed) {
     const account = Akun.find((entry) => entry.email === email);
     const linked = Akun.find((entry) => entry.googleSub === profile.sub);
     requireValue(!linked || linked.id === account?.id, "Hubungi Admin untuk memperbarui email akun.", 403);
@@ -376,17 +381,32 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
   async function context(sessionId) {
     requireValue(sessionId, "Silakan masuk.", 401);
     return serialize(async () => {
-      const [emails, { Akun, Sesi, Consents = [] }] = await Promise.all([store.emails(), store.read("Akun", "Sesi", "Consents")]);
+      let [emails, { Akun, Sesi, Consents = [] }] = await Promise.all([store.emails(), store.read("Akun", "Sesi", "Consents")]);
       const time = now();
-      const session = Sesi.find((entry) => entry.id === sessionId);
-      const actor = session && Akun.find((account) => account.id === session.accountId);
+      let session = Sesi.find((entry) => entry.id === sessionId);
+      if (!session && store.readFresh) {
+        ({ Sesi = [] } = await readFresh("Sesi"));
+        session = Sesi.find((entry) => entry.id === sessionId);
+      }
+      let actor = session && Akun.find((account) => account.id === session.accountId);
+      if (session && !actor && store.readFresh) {
+        ({ Akun = [] } = await readFresh("Akun"));
+        actor = Akun.find((account) => account.id === session.accountId);
+      }
+      if (actor?.role === "admin" && !emails.has(actor.email)) {
+        emails = await store.emails({ fresh: true });
+      }
       requireValue(actor?.enabled && ROLES.includes(actor.role) && !actor.registrationPending && !actor.registrationRejected && (!schoolRole(actor.role) || actor.schoolId) &&
-        (actor.role !== "admin" || emails.has(actor.email)) && liveSession(session, time, idleTimeoutMs), "Sesi sudah berakhir atau akses akun dinonaktifkan.", 401);
+        (actor.role !== "admin" || emails.has(actor.email)) && (!session.sessionScope || session.sessionScope === sessionScope) &&
+        liveSession(session, time, idleTimeoutMs), "Sesi sudah berakhir atau akses akun dinonaktifkan.", 401);
       const prune = sessionPruneChanges(Sesi, time);
       const changes = [...(prune ?? [])];
-      const lastActivity = session.lastSeenAt ?? session.startedAt ?? 0;
-      if (time - lastActivity >= LAST_SEEN_THROTTLE_MS) {
-        session.lastSeenAt = time;
+      const needsConfirm = !isSessionConfirmed(session);
+      const lastActivity = sessionTimestamp(session.lastSeenAt ?? session.startedAt);
+      const needsTouch = time - lastActivity >= SESSION_TOUCH_MS;
+      if (needsConfirm || needsTouch) {
+        if (needsConfirm) session.confirmedAt = time;
+        if (needsTouch || !sessionTimestamp(session.lastSeenAt)) session.lastSeenAt = time;
         changes.push(["Sesi", session]);
       }
       if (changes.length) await store.write(changes);
@@ -428,33 +448,141 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
   function revoke(sessions, accountId, excludeSessionId = null) {
     const time = now();
     return sessions
-      .filter((session) => session.accountId === accountId && !session.revokedAt && session.expiresAt > time && session.id !== excludeSessionId)
+      .filter((session) => session.accountId === accountId && !session.revokedAt && session.id !== excludeSessionId)
       .map((session) => ["Sesi", { ...session, revokedAt: time }]);
   }
 
-  function idleSessionRevokes(sessions, accountId, time) {
-    return sessions
-      .filter((session) => session.accountId === accountId && !session.revokedAt && session.expiresAt > time && !liveSession(session, time, idleTimeoutMs))
-      .map((session) => ["Sesi", { ...session, revokedAt: time }]);
-  }
-
-  async function openSession(account, sessions, updates, lockedUntil = 0) {
-    const time = now();
-    // Demo lokal mengizinkan beberapa sesi untuk pengembangan dan pengujian.
-    if (!demo) {
-      requireValue(!sessions.some((entry) => entry.accountId === account.id && liveSession(entry, time, idleTimeoutMs)),
-        SESSION_ACTIVE_MESSAGE, 409, "SessionActive");
+  async function readSessionsForLogin() {
+    if (demo) {
+      const { Sesi = [] } = await readFresh("Sesi");
+      return { sessions: Sesi, error: null };
     }
+    try {
+      const { Sesi = [] } = await readFresh("Sesi");
+      return { sessions: Sesi, error: null };
+    } catch (error) {
+      console.error("Pengecekan sesi aktif dilewati karena pembacaan Sesi gagal (fail-open).", error?.code || error?.message || error?.name);
+      return { sessions: [], error };
+    }
+  }
+
+  async function revokeWrittenSession(writtenSession) {
+    try {
+      const { Sesi = [] } = await readFresh("Sesi");
+      const current = Sesi.find((entry) => entry.id === writtenSession.id);
+      if (current && !current.revokedAt) {
+        await store.write([["Sesi", { ...current, revokedAt: now() }]]);
+      }
+    } catch (cleanupError) {
+      console.error("Pencabutan sesi setelah kegagalan login gagal.", cleanupError?.code || cleanupError?.message || cleanupError?.name);
+    }
+  }
+
+  async function openSession(account, sessions, updates, {
+    id = randomUUID(), deviceId, deviceHash, lockedUntil = 0, sessionCheckError = null, afterWrite,
+  } = {}) {
+    const time = now();
     requireValue(lockedUntil <= time, "Terlalu banyak percobaan. Coba lagi nanti atau minta reset password.", 429, "AccountLocked");
+    const resolvedDeviceHash = deviceHash || hashDeviceId(deviceId) || undefined;
+    let prune = null;
+    let revokes = [];
+    if (!sessionCheckError) {
+      try {
+        prune = sessionPruneChanges(sessions, time);
+        const pruned = new Set((prune ?? []).map(([, session]) => session.id));
+        let blockedUntil = 0;
+        for (const entry of sessions) {
+          if (entry.id === id || entry.accountId !== account.id || entry.revokedAt || pruned.has(entry.id)) continue;
+          const until = activeSessionUntil(entry, time, idleTimeoutMs);
+          const sameScope = !entry.sessionScope || entry.sessionScope === sessionScope;
+          if (!until) {
+            revokes.push(["Sesi", { ...entry, revokedAt: time }]);
+          } else if (!demo && sameScope && (!entry.deviceHash || !resolvedDeviceHash || entry.deviceHash === resolvedDeviceHash)) {
+            revokes.push(["Sesi", { ...entry, revokedAt: time }]);
+          } else if (!demo && singleSession && sameScope) {
+            blockedUntil = Math.max(blockedUntil, until);
+          }
+        }
+        if (blockedUntil > time) {
+          const retryAfterMinutes = Math.ceil((blockedUntil - time) / 60_000);
+          throw Object.assign(new AppError(409, sessionActiveMessage(retryAfterMinutes), "SessionActive"), { retryAfterMinutes });
+        }
+      } catch (error) {
+        if (isAppError(error) && error.code === "SessionActive") throw error;
+        console.error("Pengecekan sesi aktif gagal, melanjutkan login (fail-open).", error?.code || error?.message || error?.name);
+        prune = null;
+        revokes = [];
+      }
+    }
     const session = {
-      id: randomUUID(), accountId: account.id, startedAt: time, lastSeenAt: time,
-      expiresAt: time + SESSION_AGE * 1000, welcomeSeenAt: null,
+      id,
+      accountId: account.id,
+      startedAt: time,
+      lastSeenAt: time,
+      confirmedAt: null,
+      ...(resolvedDeviceHash ? { deviceHash: resolvedDeviceHash } : {}),
+      ...(sessionScope ? { sessionScope } : {}),
+      expiresAt: time + SESSION_AGE * 1000,
+      welcomeSeenAt: null,
     };
-    const idleRevokes = demo ? [] : idleSessionRevokes(sessions, account.id, time);
-    const prune = sessionPruneChanges(sessions, time);
-    await store.write([["Akun", { ...account, ...updates, lastLoginAt: time }], ...idleRevokes, ...(prune ?? []), ["Sesi", session]]);
+    await store.write([["Akun", { ...account, ...updates, lastLoginAt: time }], ...revokes, ...(prune ?? []), ["Sesi", session]]);
     if (prune) lastSessionPruneAt = time;
-    return session.id;
+    if (typeof afterWrite === "function") {
+      try {
+        await afterWrite(session);
+      } catch (error) {
+        await revokeWrittenSession(session);
+        throw error;
+      }
+    }
+    return session;
+  }
+
+  function createPasswordSession(role, identifier, password, { id, clientIp = "direct", deviceId, deviceHash, afterWrite } = {}) {
+    return serialize(async () => {
+      const invalid = () => new AppError(401, "NIS/NIP atau password salah.", "InvalidCredentials");
+      const code = typeof identifier === "string" ? identifier.trim() : "";
+      if ((role !== "student" && role !== "bk") || !IDENTIFIER.test(code) ||
+        typeof password !== "string" || !password || password.length > 128) throw invalid();
+      const { Akun } = await readFresh("Akun");
+      const account = Akun.find((entry) => sameIdentifier(entry, role, code));
+      const time = now();
+      decoyHash ??= hashPassword(randomUUID());
+      const fallbackHash = await decoyHash;
+      const matches = await verifyPassword(password, account?.passwordHash || fallbackHash, fallbackHash);
+      const lockKey = lockKeyFor(role, code, clientIp);
+      const lockState = loginLocks.get(lockKey);
+      if (!account?.passwordHash || !matches) {
+        if (account?.passwordHash && !(lockState?.lockedUntil > time)) {
+          const attempts = (lockState?.attempts || 0) + 1;
+          const locked = attempts >= MAX_ATTEMPTS;
+          loginLocks.set(lockKey, { attempts: locked ? 0 : attempts, lockedUntil: locked ? time + LOCK_MS : 0 });
+          if (loginLocks.size > 10_000) loginLocks.clear();
+        }
+        throw invalid();
+      }
+      requireValue(!account.registrationPending, "Pendaftaranmu menunggu persetujuan.", 409, "RegistrationPending");
+      requireValue(account.enabled && !account.registrationRejected && account.schoolId,
+        "Akses akun tidak tersedia. Hubungi Guru BK atau Admin.", 403, "AccessDisabled");
+      const lockedUntil = lockState?.lockedUntil ?? 0;
+      requireValue(lockedUntil <= time, "Terlalu banyak percobaan. Coba lagi nanti atau minta reset password.", 429, "AccountLocked");
+      const { sessions: Sesi, error: sessionCheckError } = await readSessionsForLogin();
+      const session = await openSession(account, Sesi, { failedAttempts: 0, lockedUntil: 0 }, {
+        id, deviceId, deviceHash, lockedUntil, sessionCheckError, afterWrite,
+      });
+      loginLocks.delete(lockKey);
+      return session;
+    });
+  }
+
+  function createSession(profile, options = {}) {
+    return serialize(async () => {
+      const email = googleEmail(profile);
+      const [allowed, { Akun }] = await Promise.all([store.emails({ fresh: true }), readFresh("Akun")]);
+      const account = loginAccount(profile, email, Akun, allowed);
+      const { sessions: Sesi, error: sessionCheckError } = await readSessionsForLogin();
+      return openSession(account, Sesi, { googleSub: profile.sub }, { ...options, sessionCheckError });
+    });
   }
 
   function protectedAccountEmails(access) {
@@ -744,7 +872,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
     revokeAccountSessions(access, id) {
       allow(access, "admin", "bk");
       return serialize(async () => {
-        const { Akun, Sesi } = await store.read("Akun", "Sesi");
+        const { Akun, Sesi } = await readFresh("Akun", "Sesi");
         const account = Akun.find((entry) => entry.id === id);
         requireValue(account, "Akun tidak ditemukan.", 404);
         if (access.actor.role === "bk") {
@@ -882,42 +1010,10 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
       });
     },
 
-    startPasswordSession(role, identifier, password, { clientIp = "direct" } = {}) {
-      return serialize(async () => {
-        const invalid = () => new AppError(401, "NIS/NIP atau password salah.", "InvalidCredentials");
-        const code = typeof identifier === "string" ? identifier.trim() : "";
-        if ((role !== "student" && role !== "bk") || !IDENTIFIER.test(code) ||
-          typeof password !== "string" || !password || password.length > 128) throw invalid();
-        const { Akun, Sesi = [] } = await store.read("Akun", "Sesi");
-        const account = Akun.find((entry) => sameIdentifier(entry, role, code));
-        const time = now();
-        decoyHash ??= hashPassword(randomUUID());
-        const fallbackHash = await decoyHash;
-        const matches = await verifyPassword(password, account?.passwordHash || fallbackHash, fallbackHash);
-        const lockKey = lockKeyFor(role, code, clientIp);
-        const lockState = loginLocks.get(lockKey);
+    createPasswordSession,
 
-        // Selama kredensial belum terbukti benar, kembalikan 401 generik agar tidak membocorkan status akun/kunci/sesi.
-        if (!account?.passwordHash || !matches) {
-          if (account?.passwordHash) {
-            const activeLock = lockState && lockState.lockedUntil > time;
-            if (!activeLock) {
-              const attempts = (lockState?.attempts || 0) + 1;
-              const locked = attempts >= MAX_ATTEMPTS;
-              loginLocks.set(lockKey, { attempts: locked ? 0 : attempts, lockedUntil: locked ? time + LOCK_MS : 0 });
-              if (loginLocks.size > 10_000) loginLocks.clear();
-            }
-          }
-          throw invalid();
-        }
-        requireValue(!account.registrationPending, "Pendaftaranmu menunggu persetujuan.", 409, "RegistrationPending");
-        requireValue(account.enabled && !account.registrationRejected && account.schoolId,
-          "Akses akun tidak tersedia. Hubungi Guru BK atau Admin.", 403, "AccessDisabled");
-
-        const sessionId = await openSession(account, Sesi, { failedAttempts: 0, lockedUntil: 0 }, lockState?.lockedUntil);
-        loginLocks.delete(lockKey);
-        return sessionId;
-      });
+    async startPasswordSession(role, identifier, password, options) {
+      return (await createPasswordSession(role, identifier, password, options)).id;
     },
 
     deleteAccount(access, id, address, { deleteLearningData = false } = {}) {
@@ -953,20 +1049,18 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
       });
     },
 
-    startSession(profile) {
-      return serialize(async () => {
-        const account = await loginAccount(profile);
-        const { Sesi } = await store.read("Sesi");
-        return openSession(account, Sesi, { googleSub: profile.sub });
-      });
+    createSession,
+
+    async startSession(profile, options) {
+      return (await createSession(profile, options)).id;
     },
 
     endSession(id) {
       if (!id) return;
       return serialize(async () => {
-        const { Sesi } = await store.read("Sesi");
+        const { Sesi } = await readFresh("Sesi");
         const session = Sesi.find((entry) => entry.id === id);
-        if (session && !session.revokedAt && session.expiresAt > now()) await store.write([["Sesi", { ...session, revokedAt: now() }]]);
+        if (session && !session.revokedAt) await store.write([["Sesi", { ...session, revokedAt: now() }]]);
       });
     },
 
