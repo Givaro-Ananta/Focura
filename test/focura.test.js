@@ -3,6 +3,18 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { createDemoStore, demoProfile } from "../src/server/demo.js";
 import { createFocura, hashPassword, SESSION_AGE } from "../src/server/focura.js";
+import { CONSENT_VERSION, getConsentItemsForUser, hasValidConsent, requiresParentalNotice } from "../src/constants/consent.js";
+import { getHomePath, getNextOnboardingStep, ONBOARDING_ROUTES, safeReturnPath } from "../src/constants/onboarding.js";
+import { getTourRoleKey, getTourStepsForUser, tourSteps } from "../src/constants/tour-steps.js";
+import {
+  STUDENT_NAV_ITEMS,
+  STUDENT_SECTION_IDS,
+  formatStudentClass,
+  getMobileBottomNavItems,
+  getMobileExtraNavItems,
+  getStudentNavItem,
+  getUserInitials,
+} from "../src/constants/student-nav.js";
 
 const profile = (account) => ({ email: account.email, email_verified: true, sub: "google-" + account.id });
 const PASSWORD = "Password123";
@@ -22,7 +34,7 @@ function fixture() {
     Akun: [admin, teacher, secondTeacher, student, stranger],
     Sekolah: [{ id: "a", name: "SMA Negeri 1 Bandar Lampung" }, { id: "b", name: "SMA Negeri 2 Bandar Lampung" }],
     Kelas: [{ id: "x", schoolId: "a", name: "X" }, { id: "y", schoolId: "b", name: "X" }],
-    Sesi: [], Belajar: [], Modul: [], Angket: [],
+    Sesi: [], Belajar: [], Modul: [], Angket: [], Consents: [],
   };
   const emails = new Set(tables.Akun.map((entry) => entry.email));
   let now = 1_790_000_000_000;
@@ -567,4 +579,299 @@ test("Focus timer survives reads and retries, validates elapsed time and groups 
   const nextDayJakarta = data.activity.find(({ date }) => date === "2026-09-20");
   assert.equal(nextDayJakarta.minutes, 25);
   assert.equal(data.activity.find(({ date }) => date === "2026-09-19").minutes, 0);
+});
+
+test("welcome_seen_at resets on every new login while tutorial fields persist per account", async () => {
+  const { service, login, student, teacher, admin, advance, tables } = fixture();
+  const firstSession = await login(student);
+  const studentAccess = await service.context(firstSession);
+  assert.equal(studentAccess.actor.welcome_seen_at, null);
+  assert.equal(studentAccess.actor.tutorial_completed_at, null);
+  assert.equal(studentAccess.actor.tutorial_hidden, false);
+  assert.equal(getNextOnboardingStep(studentAccess.actor), "/selamat-datang");
+
+  const welcomed = await service.markWelcomeSeen(studentAccess);
+  assert.match(welcomed.welcome_seen_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  assert.equal(tables.Akun.find(({ id }) => id === student.id).welcome_seen_at, welcomed.welcome_seen_at);
+  assert.equal(getNextOnboardingStep(welcomed), "/tutorial");
+
+  // Di dalam sesi yang sama, markWelcomeSeen bersifat idempoten
+  advance(120);
+  const sameSessionAccess = await service.context(firstSession);
+  assert.equal(sameSessionAccess.actor.welcome_seen_at, welcomed.welcome_seen_at);
+  const repeatedWelcome = await service.markWelcomeSeen(sameSessionAccess);
+  assert.equal(repeatedWelcome.welcome_seen_at, welcomed.welcome_seen_at);
+
+  await assert.rejects(service.updateTutorial(sameSessionAccess, { hidden: "yes" }), { status: 400 });
+
+  // Lewati / selesai tanpa menyembunyikan permanen -> lanjut ke /persetujuan
+  const skipped = await service.updateTutorial(sameSessionAccess, { hidden: false });
+  assert.match(skipped.tutorial_completed_at, /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
+  assert.equal(skipped.tutorial_hidden, false);
+  assert.equal(getNextOnboardingStep(skipped), "/persetujuan");
+
+  // Selesaikan persetujuan -> lanjut ke Beranda
+  const consented = await service.saveConsent(await service.context(firstSession), {
+    version: CONSENT_VERSION,
+    items: {
+      data_processing: true,
+      data_visibility: true,
+      usage_rules: true,
+      anonymized_evaluation: false,
+      parental_notice: true,
+    },
+  });
+  assert.equal(getNextOnboardingStep(consented), "/");
+
+  // Login baru selalu menampilkan /selamat-datang lagi, lalu langsung ke Beranda karena tutorial & persetujuan sudah selesai
+  advance(60);
+  const secondSession = await login(student);
+  const reloggedAccess = await service.context(secondSession);
+  assert.equal(reloggedAccess.actor.welcome_seen_at, null);
+  assert.equal(reloggedAccess.actor.tutorial_completed_at, skipped.tutorial_completed_at);
+  assert.equal(reloggedAccess.actor.consent_version, CONSENT_VERSION);
+  assert.equal(getNextOnboardingStep(reloggedAccess.actor), "/selamat-datang");
+  const reloggedWelcomed = await service.markWelcomeSeen(reloggedAccess);
+  assert.equal(getNextOnboardingStep(reloggedWelcomed), "/");
+
+  // Sembunyikan permanen lalu aktifkan kembali lewat sidebar
+  const reloggedAfterWelcome = await service.context(secondSession);
+  const hidden = await service.updateTutorial(reloggedAfterWelcome, { hidden: true });
+  assert.equal(hidden.tutorial_completed_at, skipped.tutorial_completed_at);
+  assert.equal(hidden.tutorial_hidden, true);
+  assert.equal(getNextOnboardingStep(hidden), "/");
+
+  const reenabled = await service.updateTutorial(reloggedAfterWelcome, { hidden: false });
+  assert.equal(reenabled.tutorial_completed_at, skipped.tutorial_completed_at);
+  assert.equal(reenabled.tutorial_hidden, false);
+
+  const bkSession = await login(teacher);
+  const bkWelcomed = await service.markWelcomeSeen(await service.context(bkSession));
+  assert.equal(getNextOnboardingStep(bkWelcomed), "/tutorial");
+  const bkDone = await service.updateTutorial(await service.context(bkSession), { hidden: false });
+  assert.equal(getNextOnboardingStep(bkDone), "/persetujuan");
+  const bkConsented = await service.saveConsent(await service.context(bkSession), {
+    version: CONSENT_VERSION,
+    items: { data_processing: true, data_visibility: true, usage_rules: true, anonymized_evaluation: true },
+  });
+  assert.equal(getNextOnboardingStep(bkConsented), "/bk");
+
+  const adminSession = await login(admin);
+  const adminWelcomed = await service.markWelcomeSeen(await service.context(adminSession));
+  assert.equal(getNextOnboardingStep(adminWelcomed), "/persetujuan");
+  const adminConsented = await service.saveConsent(await service.context(adminSession), {
+    version: CONSENT_VERSION,
+    items: { data_processing: true, data_visibility: true, usage_rules: true, anonymized_evaluation: false },
+  });
+  assert.equal(getNextOnboardingStep(adminConsented), "/admin");
+});
+
+test("consents enforce required items, conditional parental notice, and re-consent on version change", async () => {
+  const { service, store, login, student, teacher, advance, tables } = fixture();
+  const refTime = Date.parse("2026-12-12T00:00:00Z");
+
+  assert.equal(requiresParentalNotice({ role: "student" }, refTime), true);
+  assert.equal(requiresParentalNotice({ role: "student", birthDate: "2010-05-01" }, refTime), true);
+  assert.equal(requiresParentalNotice({ role: "student", birthDate: "2007-05-01" }, refTime), false);
+  assert.equal(requiresParentalNotice({ role: "bk" }, refTime), false);
+  assert.equal(getConsentItemsForUser({ role: "student" }, refTime).length, 5);
+  assert.equal(getConsentItemsForUser({ role: "bk" }, refTime).length, 4);
+
+  const sessionId = await login(student);
+  const access = await service.context(sessionId);
+  assert.equal(hasValidConsent(access.actor), false);
+
+  // Gagal bila butir wajib belum dicentang atau versi tidak cocok
+  await assert.rejects(
+    service.saveConsent(access, {
+      version: CONSENT_VERSION,
+      items: { data_processing: true, data_visibility: true, usage_rules: false, parental_notice: true },
+    }),
+    { status: 400 },
+  );
+  await assert.rejects(
+    service.saveConsent(access, {
+      version: "0.9.0",
+      items: { data_processing: true, data_visibility: true, usage_rules: true, parental_notice: true },
+    }),
+    { status: 409 },
+  );
+
+  // Simpan persetujuan versi saat ini
+  const saved = await service.saveConsent(access, {
+    version: CONSENT_VERSION,
+    items: { data_processing: true, data_visibility: true, usage_rules: true, anonymized_evaluation: false, parental_notice: true },
+  });
+  assert.equal(hasValidConsent(saved), true);
+  assert.equal(tables.Consents.length, 1);
+  assert.equal(tables.Consents[0].user_id, student.id);
+  assert.equal(tables.Consents[0].consent_version, CONSENT_VERSION);
+  assert.equal(tables.Consents[0].consent_items.anonymized_evaluation, false);
+
+  await service.markWelcomeSeen(await service.context(sessionId));
+  await service.updateTutorial(await service.context(sessionId), { hidden: false });
+  assert.equal(getNextOnboardingStep((await service.context(sessionId)).actor), "/");
+
+  // Perubahan consent_version memicu persetujuan ulang
+  const bumpedService = createFocura(store, {
+    now: () => 1_790_000_060_000,
+    masterEmail: "master@example.test",
+    consentVersion: "2.0.0",
+  });
+  const bumpedAccess = await bumpedService.context(sessionId);
+  assert.equal(bumpedAccess.actor.consent_version, CONSENT_VERSION);
+  assert.equal(bumpedAccess.actor.consent_accepted_at, null);
+  assert.equal(hasValidConsent(bumpedAccess.actor, "2.0.0"), false);
+  assert.equal(getNextOnboardingStep(bumpedAccess.actor, ONBOARDING_ROUTES, "2.0.0"), "/persetujuan");
+
+  advance(60);
+  const reconsented = await bumpedService.saveConsent(bumpedAccess, {
+    version: "2.0.0",
+    items: { data_processing: true, data_visibility: true, usage_rules: true, anonymized_evaluation: true, parental_notice: true },
+  });
+  assert.equal(hasValidConsent(reconsented, "2.0.0"), true);
+  assert.equal(getNextOnboardingStep(reconsented, ONBOARDING_ROUTES, "2.0.0"), "/");
+  const history = await bumpedService.listConsents(await bumpedService.context(sessionId));
+  assert.deepEqual(history.consents.map((c) => c.consent_version), ["2.0.0", CONSENT_VERSION]);
+
+  // Guru BK tidak wajib mengisi parental_notice
+  const bkAccess = await service.context(await login(teacher));
+  const bkConsent = await service.saveConsent(bkAccess, {
+    version: CONSENT_VERSION,
+    items: { data_processing: true, data_visibility: true, usage_rules: true, anonymized_evaluation: false },
+  });
+  assert.equal(hasValidConsent(bkConsent), true);
+  assert.equal("parental_notice" in bkConsent.latest_consent.consent_items, false);
+});
+
+test("tourSteps defines stable data-tour steps per role and skips tour for admin", () => {
+  assert.equal(getTourRoleKey({ role: "student" }), "siswa");
+  assert.equal(getTourRoleKey({ role: "bk" }), "guru");
+  assert.equal(getTourRoleKey({ role: "admin" }), null);
+  assert.equal(getTourStepsForUser({ role: "student" }).length, 9);
+  assert.equal(getTourStepsForUser({ role: "bk" }).length, 6);
+  assert.deepEqual(getTourStepsForUser({ role: "admin" }), []);
+
+  for (const list of [tourSteps.siswa, tourSteps.guru]) {
+    for (const step of list) {
+      assert(step.id && step.route && step.title && step.description);
+      for (const selector of step.target.split(",").map((part) => part.trim())) {
+        assert.match(selector, /^\[data-tour="[^"]+"\]$/);
+      }
+      assert.doesNotMatch(step.title + step.description, /—/);
+    }
+  }
+});
+
+test("getNextOnboardingStep and safeReturnPath enforce onboarding sequence and safe redirects", () => {
+  const fullRoutes = { welcome: "/selamat-datang", tutorial: "/tutorial", consent: "/persetujuan" };
+  assert.equal(getHomePath({ role: "student" }), "/");
+  assert.equal(getHomePath({ role: "bk" }), "/bk");
+  assert.equal(getHomePath({ role: "admin" }), "/admin");
+
+  assert.equal(getNextOnboardingStep({ role: "student", welcome_seen_at: null }, fullRoutes), "/selamat-datang");
+  assert.equal(
+    getNextOnboardingStep({ role: "student", welcome_seen_at: "2026-12-12T08:00:00.000Z", tutorial_completed_at: null, tutorial_hidden: false }, fullRoutes),
+    "/tutorial",
+  );
+  assert.equal(
+    getNextOnboardingStep({ role: "student", welcome_seen_at: "2026-12-12T08:00:00.000Z", tutorial_completed_at: "2026-12-12T08:01:00.000Z", tutorial_hidden: false, consent_accepted_at: null }, fullRoutes),
+    "/persetujuan",
+  );
+  assert.equal(
+    getNextOnboardingStep({ role: "student", welcome_seen_at: "2026-12-12T08:00:00.000Z", tutorial_completed_at: null, tutorial_hidden: true, consent_accepted_at: null }, fullRoutes),
+    "/persetujuan",
+  );
+  assert.equal(
+    getNextOnboardingStep({ role: "student", welcome_seen_at: "2026-12-12T08:00:00.000Z", tutorial_completed_at: "2026-12-12T08:01:00.000Z", tutorial_hidden: true, consent_accepted_at: "2026-12-12T08:05:00.000Z" }, fullRoutes),
+    "/",
+  );
+  assert.equal(
+    getNextOnboardingStep({ role: "student", welcome_seen_at: "2026-12-12T08:00:00.000Z", tutorial_completed_at: null, tutorial_hidden: false }),
+    "/tutorial",
+  );
+  assert.equal(
+    getNextOnboardingStep({ role: "student", welcome_seen_at: "2026-12-12T08:00:00.000Z", tutorial_completed_at: "2026-12-12T08:01:00.000Z", tutorial_hidden: false, consent_accepted_at: null }),
+    "/persetujuan",
+  );
+  assert.equal(
+    getNextOnboardingStep({ role: "student", welcome_seen_at: "2026-12-12T08:00:00.000Z", tutorial_completed_at: "2026-12-12T08:01:00.000Z", tutorial_hidden: false, consent_version: CONSENT_VERSION, consent_accepted_at: "2026-12-12T08:02:00.000Z" }),
+    "/",
+  );
+
+  assert.equal(safeReturnPath("/#tugas"), "/#tugas");
+  assert.equal(safeReturnPath("//evil.test", "/"), "/");
+  assert.equal(safeReturnPath("https://evil.test", "/"), "/");
+  assert.equal(safeReturnPath("/\\evil", "/"), "/");
+});
+
+test("shared student navigation config defines 5 mobile bottom slots and keeps all features reachable", () => {
+  const bottom = getMobileBottomNavItems();
+  assert.deepEqual(
+    bottom.map((item) => item.id),
+    ["beranda", "tugas", "fokus", "progres", "profil"],
+  );
+  assert.equal(bottom[2].isPrimaryAction, true);
+  assert.equal(bottom[4].href, "/profil");
+  assert.equal(bottom[4].isRoute, true);
+
+  assert.equal(STUDENT_SECTION_IDS.size, 9);
+  assert.equal(STUDENT_NAV_ITEMS.length, 10);
+  assert.deepEqual(getMobileExtraNavItems().map((item) => item.id), ["rpl"]);
+  assert.equal(getStudentNavItem("tidak-ada").id, "beranda");
+  for (const item of STUDENT_NAV_ITEMS) {
+    assert.doesNotMatch(String(item.context || ""), /langkah/i);
+  }
+  for (const id of ["materi", "hambatan", "tugas", "fokus", "refleksi", "konsultasi"]) {
+    assert.equal(getStudentNavItem(id).context, undefined);
+  }
+  assert.equal(getStudentNavItem("beranda").context, "RUANG FOKUS");
+
+  assert.equal(getUserInitials("Siti Rahma Putri"), "SP");
+  assert.equal(getUserInitials("Siswa Demo 1"), "SD");
+  assert.equal(getUserInitials("Budi"), "BU");
+  assert.equal(getUserInitials(""), "U");
+
+  assert.equal(formatStudentClass(""), "Belum memiliki kelas");
+  assert.equal(formatStudentClass("Belum Memiliki Kelas"), "Belum memiliki kelas");
+  assert.equal(formatStudentClass("X IPA 1"), "X IPA 1");
+});
+
+test("focura.profile resolves class and school for student, fallback for unassigned class, and non-student roles", async () => {
+  const { service, login, student, teacher, admin, tables } = fixture();
+  const studentSession = await login(student);
+  const teacherSession = await login(teacher);
+  const adminSession = await login(admin);
+
+  const studentCtx = await service.context(studentSession);
+  const teacherCtx = await service.context(teacherSession);
+  const adminCtx = await service.context(adminSession);
+
+  const studentProfile = await service.profile(studentCtx);
+  assert.equal(studentProfile.kelas, "X");
+  assert.equal(studentProfile.schoolName, "SMA Negeri 1 Bandar Lampung");
+  assert.equal(studentProfile.activeTimer, null);
+
+  await service.updateLearning(studentCtx, {
+    action: "startFocus",
+    requestId: randomUUID(),
+    durationMinutes: 10,
+    topic: "Latihan Fokus",
+  });
+  const withTimerProfile = await service.profile(studentCtx);
+  assert.equal(withTimerProfile.activeTimer?.durationMinutes, 10);
+  assert(withTimerProfile.activeTimer?.deadline > withTimerProfile.activeTimer?.serverNow);
+
+  tables.Akun.find((entry) => entry.id === student.id).classId = null;
+  const refreshedStudentCtx = await service.context(studentSession);
+  const noClassProfile = await service.profile(refreshedStudentCtx);
+  assert.equal(noClassProfile.kelas, "Belum memiliki kelas");
+
+  const teacherProfile = await service.profile(teacherCtx);
+  assert.equal(teacherProfile.schoolName, "SMA Negeri 1 Bandar Lampung");
+  assert.equal(teacherProfile.kelas, "");
+
+  const adminProfile = await service.profile(adminCtx);
+  assert.equal(adminProfile.schoolName, "");
+  assert.equal(adminProfile.kelas, "");
 });

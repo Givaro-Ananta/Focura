@@ -8,11 +8,27 @@ const googleProvider = typeof Google === "function" ? Google : Google.default;
 const credentialsProvider = typeof Credentials === "function" ? Credentials : Credentials.default;
 
 // Several App Router entry points share one writer in the single-instance pilot.
+const storeKey = Symbol.for("focura.store");
 const key = Symbol.for("focura.service");
-export const focura = globalThis[key] ??= createFocura(demoEnabled ? createDemoStore() : sheets, {
+const options = {
   masterEmail: demoEnabled ? demoProfile.email : process.env.FOCURA_MASTER_EMAIL,
   demo: demoEnabled,
-});
+};
+
+function resolveFocura() {
+  const existing = globalThis[key];
+  if (demoEnabled) {
+    // Jika server dev lama sudah terlanjur menyimpan instance tanpa storeKey, pertahankan agar sesi demo aktif tidak hilang.
+    if (existing && !globalThis[storeKey]) return existing;
+    const store = (globalThis[storeKey] ??= createDemoStore());
+    if (existing && typeof existing.profile === "function") return existing;
+    return (globalThis[key] = createFocura(store, options));
+  }
+  if (existing && typeof existing.profile === "function") return existing;
+  return (globalThis[key] = createFocura(sheets, options));
+}
+
+export const focura = resolveFocura();
 
 export const googleConfigured = Boolean(process.env.GOOGLE_CLIENT_ID && process.env.GOOGLE_CLIENT_SECRET);
 const errorPath = demoEnabled ? "/" : "/masuk-admin";

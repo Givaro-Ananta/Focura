@@ -16,6 +16,21 @@ import { setupMonitor } from "./staff/monitor.js";
 import { openChangePasswordDialog } from "./auth/password.js";
 import { confirmDialog, emptyState, escapeHtml, openModuleModal, setFeedback, setupMobileMenu, showToast } from "../utils/ui.js";
 import { pagePath, WORKSPACES } from "../constants/workspaces.js";
+import { getHomePath, getNextOnboardingStep, ONBOARDING_ROUTES } from "../constants/onboarding.js";
+import {
+  STUDENT_NAV_ITEMS,
+  STUDENT_SECTION_IDS,
+  getMobileBottomNavItems,
+  getMobileExtraNavItems,
+  getStudentNavItem,
+} from "../constants/student-nav.js";
+import { subscribeOfflineStatus } from "../utils/offline.js";
+import { renderTutorialHelpButtonMarkup, TUTORIAL_HELP_BUTTON } from "../components/tutorial-help-button.js";
+import {
+  registerStudentSectionSwitcher,
+  replayTourFromSidebar,
+  resumeOrStartTourForUser,
+} from "./tour/engine.js";
 
 export async function initializeApp() {
   const root = document.getElementById("focura");
@@ -39,13 +54,19 @@ export async function initializeApp() {
       return;
     }
     if (adminLogin) {
-      window.location.replace(user.role === "admin" ? "/admin" : user.role === "bk" ? "/bk" : "/");
+      const next = user.mustChangePassword ? getHomePath(user) : getNextOnboardingStep(user);
+      window.location.replace(next === ONBOARDING_ROUTES.tutorial ? getHomePath(user) : next);
       return;
     }
     document.body.dataset.focuraRole = user.role;
     if (user.mustChangePassword) {
       login.show();
       openChangePasswordDialog({ required: true, name: user.fullName });
+      return;
+    }
+    const nextStep = getNextOnboardingStep(user);
+    if (nextStep !== getHomePath(user) && nextStep !== ONBOARDING_ROUTES.tutorial) {
+      window.location.replace(nextStep);
       return;
     }
     const userWorkspace = Object.keys(WORKSPACES).find((name) => WORKSPACES[name].role === user.role);
@@ -63,16 +84,29 @@ export async function initializeApp() {
       passwordButton.hidden = studentPreview;
       passwordButton.onclick = () => openChangePasswordDialog({ name: user.fullName });
       document.getElementById("student-app-view").classList.remove("hidden");
-      loading?.remove();
+      if (loading) loading.hidden = true;
+      registerStudentSectionSwitcher(switchStudentSection);
+      if (user.role === "student") {
+        resumeOrStartTourForUser(user);
+      }
     } else {
       document.getElementById("btn-admin-logout").onclick = leave;
       const passwordButton = document.getElementById("btn-admin-password");
       passwordButton.hidden = user.role !== "bk";
       passwordButton.onclick = () => openChangePasswordDialog({ name: user.fullName });
+      const adminTutorialButton = document.getElementById("btn-admin-tutorial");
+      if (adminTutorialButton) {
+        adminTutorialButton.hidden = user.role !== "bk";
+        adminTutorialButton.onclick = () => replayTourFromSidebar(user);
+      }
       authView.classList.add("hidden");
-      loading?.remove();
+      if (loading) loading.hidden = true;
       document.getElementById("admin-app-view").classList.remove("hidden");
       await setupMonitor(user, workspace, section, renderRPLSection);
+      if (!root.isConnected) return;
+      if (user.role === "bk") {
+        resumeOrStartTourForUser(user);
+      }
     }
     authView.classList.add("hidden");
   } catch (error) {
@@ -104,11 +138,87 @@ async function saveLearning(action, values) {
 /* ==========================================================================
    DASHBOARD SISWA (TERISOLASI PER AKUN)
    ========================================================================== */
-const STUDENT_SECTIONS = new Set(["beranda", "materi", "hambatan", "tugas", "fokus", "refleksi", "progres", "konsultasi", "rpl"]);
+const STUDENT_SECTIONS = STUDENT_SECTION_IDS;
 let focusTimerControl;
 let studentViewListeners;
 let activeEditTaskId = null;
 let previousRplCount = 0;
+
+function renderSharedStudentNavigation(studentNav, bottomList, extraNav) {
+  if (studentNav) {
+    studentNav.innerHTML = STUDENT_NAV_ITEMS.map((item) => {
+      if (item.isRoute) {
+        return `<li><a class="nav-item" href="${escapeHtml(item.href)}" data-route="${escapeHtml(item.id)}"><svg class="ui-icon" aria-hidden="true"><use href="/assets/svg/interface.svg#${escapeHtml(item.icon)}" /></svg>${escapeHtml(item.label)}</a></li>`;
+      }
+      return `<li><button type="button" class="nav-item" data-section="${escapeHtml(item.id)}"><svg class="ui-icon" aria-hidden="true"><use href="/assets/svg/interface.svg#${escapeHtml(item.icon)}" /></svg>${escapeHtml(item.label)}</button></li>`;
+    }).join("");
+  }
+
+  if (bottomList) {
+    bottomList.innerHTML = getMobileBottomNavItems().map((item) => {
+      const slotClass = `mobile-bottom-slot${item.isPrimaryAction ? " is-primary-slot" : ""}`;
+      const itemClass = `mobile-bottom-item${item.isPrimaryAction ? " is-primary-action" : ""}`;
+      const tourAttr = item.id === "profil" ? ' data-tour="mobile-nav-profil"' : "";
+      const inner = `<span class="mobile-bottom-icon" aria-hidden="true"><svg class="ui-icon"><use href="/assets/svg/interface.svg#${escapeHtml(item.icon)}" /></svg></span><span class="mobile-bottom-label">${escapeHtml(item.shortLabel)}</span>`;
+      if (item.isRoute) {
+        return `<li class="${slotClass}"><a href="${escapeHtml(item.href)}" class="${itemClass}" data-mobile-nav="${escapeHtml(item.id)}"${tourAttr}>${inner}</a></li>`;
+      }
+      return `<li class="${slotClass}"><button type="button" class="${itemClass}" data-mobile-nav="${escapeHtml(item.id)}" data-section="${escapeHtml(item.id)}"${tourAttr}>${inner}</button></li>`;
+    }).join("");
+  }
+
+  if (extraNav) {
+    const extras = getMobileExtraNavItems();
+    extraNav.innerHTML = extras.map((item) => `
+      <button type="button" class="mobile-extra-card" data-open-section="${escapeHtml(item.id)}">
+        <span class="mobile-extra-icon" aria-hidden="true">
+          <svg class="ui-icon"><use href="/assets/svg/interface.svg#${escapeHtml(item.icon)}" /></svg>
+        </span>
+        <span class="mobile-extra-copy">
+          <strong>${escapeHtml(item.label)}</strong>
+          <span>${escapeHtml(item.description || "")}</span>
+        </span>
+        <svg class="ui-icon mobile-extra-chevron" aria-hidden="true">
+          <use href="/assets/svg/interface.svg#chevron-right" />
+        </svg>
+      </button>
+    `).join("");
+  }
+}
+
+function updateMobileHeader(target) {
+  const item = getStudentNavItem(target);
+  const backBtn = document.getElementById("mobile-header-back");
+  const brandEl = document.getElementById("mobile-header-brand");
+  const titlesEl = document.getElementById("mobile-header-titles");
+  const titleEl = document.getElementById("mobile-header-title");
+  let eyebrowEl = document.getElementById("mobile-header-eyebrow");
+
+  if (backBtn) backBtn.hidden = target === "beranda";
+  if (brandEl) brandEl.hidden = target !== "beranda";
+  if (titleEl) titleEl.textContent = item.label;
+
+  const contextText = typeof item.context === "string" ? item.context.trim() : "";
+  if (contextText && titlesEl && titleEl) {
+    if (!eyebrowEl) {
+      eyebrowEl = document.createElement("span");
+      eyebrowEl.id = "mobile-header-eyebrow";
+      eyebrowEl.className = "mobile-header-eyebrow";
+      titlesEl.insertBefore(eyebrowEl, titleEl);
+    }
+    eyebrowEl.textContent = contextText;
+  } else if (eyebrowEl) {
+    eyebrowEl.remove();
+  }
+}
+
+function syncTaskListScrollHint() {
+  const frame = document.getElementById("student-task-list-frame");
+  const list = document.getElementById("student-task-list");
+  if (!frame || !list) return;
+  const hasMore = list.scrollHeight - list.scrollTop - list.clientHeight > 6;
+  frame.classList.toggle("has-more-below", hasMore);
+}
 
 function sectionFromHash() {
   const id = window.location.hash.replace(/^#/, "").trim();
@@ -136,15 +246,75 @@ function renderStudentDashboard(user, preview) {
   document.getElementById("student-account-info").innerHTML =
     `<span class="meta-inline"><span>${accountLabel}</span><span>${escapeHtml(user.kelas)}</span><span>Ruang pribadi aktif</span></span>`;
 
-  // Navigasi Menu Siswa
+  // Navigasi Menu Siswa (sumber bersama desktop & mobile)
+  const studentNav = document.getElementById("student-nav");
+  const mobileBottomList = document.getElementById("mobile-bottom-list");
+  const mobileExtraNav = document.getElementById("mobile-extra-nav");
+  renderSharedStudentNavigation(studentNav, mobileBottomList, mobileExtraNav);
+
+  const offlineBanner = document.getElementById("student-offline-banner");
+  if (offlineBanner) {
+    subscribeOfflineStatus((offline) => {
+      offlineBanner.hidden = !offline;
+      requestAnimationFrame(syncTaskListScrollHint);
+    }, signal);
+  }
+  const taskListEl = document.getElementById("student-task-list");
+  if (taskListEl) {
+    taskListEl.addEventListener("scroll", syncTaskListScrollHint, { passive: true, signal });
+  }
+  window.addEventListener("resize", syncTaskListScrollHint, { passive: true, signal });
+
+  const keepFocusedInputClearOfBottomNav = () => {
+    if (window.innerWidth >= 768) return;
+    const active = document.activeElement;
+    if (!active || !studentView.contains(active)) return;
+    if (!active.matches("input, textarea, select")) return;
+    const nav = document.getElementById("mobile-bottom-nav");
+    if (!nav || nav.offsetHeight === 0) return;
+    const navTop = nav.getBoundingClientRect().top;
+    const fieldRect = active.getBoundingClientRect();
+    if (fieldRect.bottom > navTop - 16) {
+      active.scrollIntoView({ block: "center", behavior: "auto" });
+    }
+  };
+  studentView.addEventListener("focusin", () => {
+    setTimeout(keepFocusedInputClearOfBottomNav, 120);
+  }, { signal });
+  window.visualViewport?.addEventListener("resize", keepFocusedInputClearOfBottomNav, { passive: true, signal });
+
   const menuToggle = document.getElementById("student-menu-toggle");
   setupMobileMenu(menuToggle);
-  document.querySelectorAll("#student-nav .nav-item").forEach((btn) => {
+  document.querySelectorAll("#student-nav button.nav-item").forEach((btn) => {
     btn.onclick = () => {
       switchStudentSection(btn.dataset.section);
       if (menuToggle.offsetWidth) menuToggle.focus();
     };
   });
+  document.querySelectorAll("#mobile-bottom-list button.mobile-bottom-item").forEach((btn) => {
+    btn.onclick = () => {
+      switchStudentSection(btn.dataset.section);
+      window.scrollTo({ top: 0, behavior: "auto" });
+    };
+  });
+  const mobileHeaderBack = document.getElementById("mobile-header-back");
+  if (mobileHeaderBack) {
+    mobileHeaderBack.onclick = () => {
+      switchStudentSection("beranda");
+      window.scrollTo({ top: 0, behavior: "auto" });
+    };
+  }
+  const mobileHeaderRight = document.getElementById("mobile-header-right");
+  if (mobileHeaderRight) {
+    mobileHeaderRight.innerHTML = renderTutorialHelpButtonMarkup({ hidden: preview });
+    const mobileHeaderHelp = document.getElementById(TUTORIAL_HELP_BUTTON.id);
+    if (mobileHeaderHelp) {
+      mobileHeaderHelp.onclick = () => {
+        if (document.documentElement.dataset.focuraTour === "active") return;
+        replayTourFromSidebar(user);
+      };
+    }
+  }
   studentView.addEventListener("click", (event) => {
     const btn = event.target.closest("[data-open-section]");
     if (!btn) return;
@@ -167,6 +337,15 @@ function renderStudentDashboard(user, preview) {
   window.addEventListener("popstate", syncFromHistory, { signal });
 
   document.getElementById("student-consultation-link").href = APP_CONFIG.consultationFormUrl;
+  const tutorialLink = document.getElementById("btn-student-tutorial");
+  if (tutorialLink) {
+    tutorialLink.hidden = preview;
+    tutorialLink.onclick = (event) => {
+      event.preventDefault();
+      if (menuToggle.offsetWidth) menuToggle.ariaExpanded = "false";
+      replayTourFromSidebar(user);
+    };
+  }
   document.getElementById("btn-student-logout").onclick = leave;
   document.getElementById("btn-export-student-xlsx").onclick = () => {
     try {
@@ -226,6 +405,8 @@ function setupStudentImport() {
 
 function switchStudentSection(sectionId, { syncHash = true, push = true } = {}) {
   const target = STUDENT_SECTIONS.has(sectionId) ? sectionId : "beranda";
+  const studentView = document.getElementById("student-app-view");
+  if (studentView) studentView.dataset.activeSection = target;
   document.getElementById("student-menu-toggle").ariaExpanded = "false";
   document.querySelectorAll(".student-panel").forEach((panel) => {
     panel.classList.toggle("hidden", panel.id !== `sec-${target}`);
@@ -236,6 +417,13 @@ function switchStudentSection(sectionId, { syncHash = true, push = true } = {}) 
     if (active) btn.setAttribute("aria-current", "page");
     else btn.removeAttribute("aria-current");
   });
+  document.querySelectorAll("#mobile-bottom-list .mobile-bottom-item").forEach((item) => {
+    const active = item.dataset.mobileNav === target;
+    item.classList.toggle("is-active", active);
+    if (active) item.setAttribute("aria-current", "page");
+    else item.removeAttribute("aria-current");
+  });
+  updateMobileHeader(target);
   if (syncHash) {
     const nextHash = target === "beranda" ? "" : `#${target}`;
     if (window.location.hash !== nextHash) {
@@ -245,6 +433,7 @@ function switchStudentSection(sectionId, { syncHash = true, push = true } = {}) 
     }
   }
   if (target === "materi") renderModules();
+  if (target === "tugas") requestAnimationFrame(syncTaskListScrollHint);
 }
 
 function refreshStudentPanels() {
@@ -384,6 +573,7 @@ function renderTasks(tasks) {
     .map(({ id, title }) => new Option(title, id)));
   if ([...select.options].some((option) => option.value === value)) select.value = value;
   focusTimerControl?.syncTasks();
+  requestAnimationFrame(syncTaskListScrollHint);
 }
 
 function setupTaskManager() {
@@ -572,7 +762,7 @@ function renderRPLSection(containerId) {
   const rpl = APP_CONFIG.rplDocument;
 
   container.innerHTML = `
-    <article class="card rpl-document dashboard-fill">
+    <article class="card rpl-document dashboard-fill" data-tour="bk-rpl-document">
       <button type="button" class="btn btn-outline rpl-print">Cetak atau simpan PDF</button>
       <h2 class="panel-title rpl-title">${escapeHtml(rpl.judul)}</h2>
       <div class="table-responsive rpl-table-wrap">

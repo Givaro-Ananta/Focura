@@ -173,6 +173,27 @@
 
   <!-- workspace:student -->
   <div id="student-app-view" class="app-shell hidden">
+    <div id="student-offline-banner" class="mobile-offline-banner" role="status" aria-live="polite" hidden>
+      <svg class="ui-icon" aria-hidden="true">
+        <use href="/assets/svg/interface.svg#wifi-off" />
+      </svg>
+      <span>Anda sedang offline</span>
+    </div>
+    <header id="student-mobile-header" class="mobile-header">
+      <button id="mobile-header-back" type="button" class="mobile-header-back" aria-label="Kembali ke Beranda" hidden>
+        <svg class="ui-icon" aria-hidden="true">
+          <use href="/assets/svg/interface.svg#chevron-left" />
+        </svg>
+      </button>
+      <span id="mobile-header-brand" class="mobile-header-brand" aria-hidden="true">
+        <img src="/assets/svg/logo-focura.svg" alt="" width="28" height="28" />
+      </span>
+      <div id="mobile-header-titles" class="mobile-header-titles">
+        <span id="mobile-header-eyebrow" class="mobile-header-eyebrow">RUANG FOKUS</span>
+        <strong id="mobile-header-title" class="mobile-header-title">Beranda</strong>
+      </div>
+      <div id="mobile-header-right" class="mobile-header-right"></div>
+    </header>
     <aside class="sidebar">
       <div class="sidebar-header">
         <img src="/assets/svg/logo-focura.svg" alt="" width="42" height="42" />
@@ -219,13 +240,17 @@
             <li><button type="button" class="nav-item" data-section="rpl"><svg class="ui-icon" aria-hidden="true">
                   <use href="/assets/svg/interface.svg#book-guide" />
                 </svg>Dokumen RPL Klasikal</button></li>
+            <li><a class="nav-item" href="/profil" data-route="profil"><svg class="ui-icon" aria-hidden="true">
+                  <use href="/assets/svg/interface.svg#user" />
+                </svg>Profil</a></li>
           </ul>
         </nav>
-        <div class="student-account">
+        <div class="student-account" data-tour="student-account-actions">
           <a id="student-preview-exit" class="btn btn-primary btn-block preview-exit" href="/admin" hidden>Kembali ke
             Admin
             Central</a>
           <button id="btn-student-password" type="button" class="btn btn-outline btn-block">Ubah Password</button>
+          <a id="btn-student-tutorial" class="btn btn-outline btn-block" href="/tutorial?sumber=sidebar">Lihat Tutorial</a>
           <button id="btn-student-logout" type="button" class="btn btn-outline btn-block">Keluar Akun</button>
         </div>
       </div>
@@ -275,7 +300,7 @@
               <use href="/assets/svg/interface.svg#lock" />
             </svg> Ruang pribadi aktif</p>
         </div>
-        <div class="student-journey" aria-label="Alur fitur belajar">
+        <div class="student-journey" aria-label="Alur fitur belajar" data-tour="student-beranda-journey">
           <svg class="journey-track journey-track-wide" viewBox="0 0 220 672" width="220" height="672"
             aria-hidden="true">
             <path
@@ -363,13 +388,14 @@
             </li>
           </ol>
         </div>
+        <div id="mobile-extra-nav" class="mobile-extra-nav" aria-label="Menu belajar lainnya"></div>
       </section>
 
       <!-- Panel Materi -->
       <section id="sec-materi" class="student-panel hidden">
         <h2 class="panel-title">Materi belajar</h2>
         <p class="panel-description">Arahkan kursor ke buku untuk melihat ringkasan, lalu klik untuk membaca modul.</p>
-        <div id="modules-grid" class="book-shelf" aria-label="Rak modul belajar"></div>
+        <div id="modules-grid" class="book-shelf" aria-label="Rak modul belajar" data-tour="student-materi-shelf"></div>
       </section>
 
       <!-- Panel Kenali Hambatan -->
@@ -378,7 +404,7 @@
           <h2 class="panel-title">Kenali hambatan belajar</h2>
           <p class="panel-description">Pilih situasi yang paling sering mengganggu fokusmu. Hasilnya bersifat
             non-diagnostik.</p>
-          <div id="barriers-checklist"></div>
+          <div id="barriers-checklist" data-tour="student-hambatan-checklist"></div>
           <button id="btn-save-barriers" type="button" class="btn btn-primary">Lihat pemetaan dan strategi</button>
           <p id="barriers-status" class="workspace-feedback" role="status"></p>
         </div>
@@ -389,7 +415,7 @@
       <section id="sec-tugas" class="student-panel hidden">
         <div class="card dashboard-fill">
           <h2 class="panel-title">Atur tugas &amp; target harian</h2>
-          <form id="form-add-task" class="task-form">
+          <form id="form-add-task" class="task-form" data-tour="student-tugas-form">
             <label>Target belajar <input type="text" id="task-title-input" class="form-control"
                 placeholder="Contoh: Latihan soal Matematika Bab 2" maxlength="300" required /></label>
             <label>Prioritas
@@ -413,7 +439,9 @@
             </label>
             <p id="task-summary" class="workspace-meta task-summary"></p>
           </div>
-          <div id="student-task-list"></div>
+          <div id="student-task-list-frame" class="task-list-frame">
+            <div id="student-task-list"></div>
+          </div>
         </div>
       </section>
 
@@ -447,7 +475,7 @@
             <input type="text" id="focus-topic-input" class="form-control" maxlength="300"
               placeholder="Contoh: Membaca bab sistem tata surya" />
           </div>
-          <div id="timer-display" class="timer-circle" role="timer" aria-label="Waktu tersisa">
+          <div id="timer-display" class="timer-circle" role="timer" aria-label="Waktu tersisa" data-tour="student-fokus-timer">
             <span id="timer-value">10:00</span>
             <span id="timer-sublabel" class="timer-sublabel">Siap mulai</span>
           </div>
@@ -472,7 +500,7 @@
       <section id="sec-refleksi" class="student-panel hidden">
         <div class="card dashboard-fill card-spaced">
           <h2 class="panel-title">Refleksi pengalaman belajar</h2>
-          <form id="form-reflection">
+          <form id="form-reflection" data-tour="student-refleksi-form">
             <div class="form-group">
               <label for="ref-learned">1. Apa yang kamu pelajari hari ini?</label>
               <textarea id="ref-learned" class="form-control" rows="2" maxlength="3000" required></textarea>
@@ -495,7 +523,7 @@
       <!-- Panel Jejak Progres & Integrasi Spreadsheet Excel -->
       <section id="sec-progres" class="student-panel hidden">
         <h2 class="panel-title">Jejak progres belajar</h2>
-        <dl class="workspace-stats">
+        <dl class="workspace-stats" data-tour="student-progres-stats">
           <div>
             <dt>Tugas selesai</dt>
             <dd id="stat-tasks-done">0</dd>
@@ -535,6 +563,8 @@
             </label>
             <button id="btn-confirm-student-import" type="button" class="btn btn-primary" hidden>Simpan tugas
               valid</button>
+            <a id="btn-student-consent-history" href="/persetujuan?riwayat=1&amp;kembali=%2F%23progres"
+              class="btn btn-outline">Riwayat persetujuan</a>
           </div>
           <p id="student-import-report" class="workspace-feedback" role="status"></p>
         </div>
@@ -550,7 +580,7 @@
           </p>
           <div class="workspace-actions card-spaced">
             <a id="student-consultation-link" href="https://forms.gle/SNFh7o8WdDHCGU8XA" target="_blank"
-              rel="noopener noreferrer" class="btn btn-primary">
+              rel="noopener noreferrer" class="btn btn-primary" data-tour="student-konsultasi-cta">
               Buka formulir konsultasi Guru BK
             </a>
           </div>
@@ -575,6 +605,9 @@
       <strong id="focus-island-time"></strong>
       <span class="visually-hidden">Buka timer fokus</span>
     </button>
+    <nav id="mobile-bottom-nav" class="mobile-bottom-nav" aria-label="Navigasi utama mobile">
+      <ul id="mobile-bottom-list" class="mobile-bottom-list"></ul>
+    </nav>
   </div>
 
   <!-- workspace:monitor -->
@@ -599,6 +632,8 @@
             <p id="admin-name-label"></p>
             <div class="workspace-account-actions">
               <button id="btn-admin-password" type="button" class="workspace-logout" hidden>Ubah password</button>
+              <button id="btn-admin-tutorial" type="button" class="workspace-logout" hidden>Lihat Tutorial</button>
+              <a id="btn-admin-consent" href="/persetujuan?riwayat=1" class="workspace-logout">Persetujuan</a>
               <button id="btn-admin-logout" type="button" class="workspace-logout">Keluar</button>
             </div>
           </div>

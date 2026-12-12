@@ -475,7 +475,7 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
           <label>Cari peserta didik<input type="search" class="form-control" id="filter-student-search" value="${escapeHtml(search)}" placeholder="Nama, email, atau NIS"></label>
           <label>Kelas<select class="form-control" id="filter-class">${options([["", "Semua kelas"], ["unassigned", "Belum Memiliki Kelas"],
       ...data.classes.map(({ id, name }) => [id, name])], grade)}</select></label>
-        </div>`}<p id="directory-count" class="workspace-meta directory-count"></p><div id="directory-results" class="dashboard-panel"></div>`;
+        </div>`}<p id="directory-count" class="workspace-meta directory-count"></p><div id="directory-results" class="dashboard-panel" data-tour="bk-siswa-table"></div>`;
       renderStudentRows();
     } else if (section === "guru-bk") {
       content.innerHTML = `${registrationPanel(data.registrations)}<div class="workspace-filters">

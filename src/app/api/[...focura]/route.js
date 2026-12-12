@@ -1,6 +1,10 @@
 import { getToken } from "next-auth/jwt";
+import { hasValidConsent } from "../../../constants/consent.js";
+import { isTutorialPending } from "../../../constants/onboarding.js";
 import { focura } from "../../../server/auth.js";
 import { isAppError } from "../../../server/focura.js";
+
+const ONBOARDING_API = /^me\/(password|welcome|tutorial|consent)$/;
 
 const routes = [
   ["GET", /^central\/overview$/, "admin", (access) => focura.dashboard(access)],
@@ -19,6 +23,10 @@ const routes = [
   ["POST", /^staff\/accounts\/([^/]+)\/reset-password$/, ["bk", "admin"], (access, id) => focura.resetPassword(access, id)],
   ["PATCH", /^bk\/students\/([^/]+)$/, ["bk", "admin"], (access, id, body, query) => focura.updateStudent(access, id, body, query.get("school"))],
   ["POST", /^me\/password$/, ["student", "bk"], (access, _, body) => focura.changePassword(access, body)],
+  ["POST", /^me\/welcome$/, ["student", "bk", "admin"], (access) => focura.markWelcomeSeen(access)],
+  ["POST", /^me\/tutorial$/, ["student", "bk", "admin"], (access, _, body) => focura.updateTutorial(access, body)],
+  ["GET", /^me\/consent$/, ["student", "bk", "admin"], (access) => focura.listConsents(access)],
+  ["POST", /^me\/consent$/, ["student", "bk", "admin"], (access, _, body) => focura.saveConsent(access, body)],
   ["PATCH", /^central\/students\/([^/]+)\/class$/, "admin", (access, id, body) => focura.setClass(access, id, body)],
   ["GET", /^central\/student-preview\/learning$/, "admin", (access) => focura.learning(access, true)],
   ["POST", /^central\/student-preview\/learning$/, "admin", (access, _, body) => focura.updateLearning(access, body, true)],
@@ -94,8 +102,15 @@ async function handle(request, context) {
     const token = process.env.NEXTAUTH_SECRET ? await getToken({ req: request, secret: process.env.NEXTAUTH_SECRET }) : null;
     const access = await focura.context(token?.focuraSessionId);
     if (![].concat(role).includes(access.actor.role)) return json({ error: "Akses ditolak." }, 403);
-    if (access.actor.mustChangePassword && !/^me\/password$/.test(path.join("/"))) {
+    const joinedPath = path.join("/");
+    if (access.actor.mustChangePassword && !/^me\/password$/.test(joinedPath)) {
       return json({ error: "Buat password baru terlebih dahulu.", code: "PasswordChangeRequired" }, 403);
+    }
+    if (!hasValidConsent(access.actor) && !ONBOARDING_API.test(joinedPath)) {
+      const allowTutorialRead = method === "GET" && isTutorialPending(access.actor);
+      if (!allowTutorialRead) {
+        return json({ error: "Persetujuan pengguna wajib diselesaikan terlebih dahulu.", code: "ConsentRequired" }, 403);
+      }
     }
     const url = new URL(request.url);
     let body;

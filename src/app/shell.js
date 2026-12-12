@@ -1,10 +1,25 @@
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { getServerSession } from "next-auth";
+import { redirect } from "next/navigation";
 import Script from "next/script";
+import { getHomePath, getNextOnboardingStep, ONBOARDING_ROUTES } from "../constants/onboarding.js";
+import { createAuthOptions } from "../server/auth.js";
 import { demoEnabled } from "../server/demo.js";
 import Initialize from "./initialize.js";
 
 export default async function FocuraShell({ workspace, section, adminLogin = false }) {
+  const session = process.env.NEXTAUTH_SECRET ? await getServerSession(createAuthOptions()) : null;
+  const user = session?.user;
+  if (user && !user.mustChangePassword) {
+    const nextStep = getNextOnboardingStep(user);
+    if (nextStep === ONBOARDING_ROUTES.welcome || nextStep === ONBOARDING_ROUTES.consent) {
+      redirect(nextStep);
+    }
+    if (adminLogin) {
+      redirect(nextStep === ONBOARDING_ROUTES.tutorial ? getHomePath(user) : nextStep);
+    }
+  }
   const oauthTesting = process.env.NODE_ENV !== "production" && !demoEnabled && !["0", "false", "production"].includes(
     String(process.env.FOCURA_OAUTH_TESTING ?? "1").trim().toLowerCase(),
   );
@@ -29,6 +44,6 @@ export default async function FocuraShell({ workspace, section, adminLogin = fal
     {(!adminLogin && (!workspace || studentPreview || section === "siswa" || section === "database")) &&
       <Script src="https://cdn.sheetjs.com/xlsx-0.20.2/package/dist/xlsx.full.min.js" strategy="lazyOnload"
         integrity="sha384-gx12pQMMYnabkTgbCHqqrT65RwDnXI/f/dU2H9JUmT0KUeiMF5bf+yroQBmX0Nuk" crossOrigin="anonymous" />}
-    <Initialize />
+    <Initialize workspace={workspace} section={section} />
   </>;
 }

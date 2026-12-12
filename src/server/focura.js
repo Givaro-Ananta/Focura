@@ -1,6 +1,7 @@
 import { randomBytes, randomInt, randomUUID, scrypt, timingSafeEqual } from "node:crypto";
 import { promisify } from "node:util";
 import { APP_CONFIG } from "../constants/config.js";
+import { CONSENT_VERSION, getConsentItemsForUser } from "../constants/consent.js";
 import { driveLinks, JAKARTA, PRIORITIES, rplActivityCount, SURVEY_ITEMS } from "../constants/learning-rules.js";
 
 export const SESSION_AGE = 8 * 60 * 60;
@@ -72,9 +73,12 @@ function googleEmail(profile) {
   return email;
 }
 
-function publicAccount({ id, fullName, email, role, schoolId, classId, nis, nip, enabled, lastLoginAt, registrationPending, registrationRejected, mustChangePassword, resetRequestedAt, passwordHash }) {
+function publicAccount({ id, fullName, email, role, schoolId, classId, nis, nip, enabled, lastLoginAt, registrationPending, registrationRejected, mustChangePassword, resetRequestedAt, passwordHash, welcome_seen_at = null, tutorial_completed_at = null, tutorial_hidden = false }) {
   return { id, fullName, email, role, schoolId, classId, nis, nip, enabled, lastLoginAt, registrationPending, registrationRejected,
-    mustChangePassword: mustChangePassword === true, resetRequestedAt, hasPassword: Boolean(passwordHash) };
+    mustChangePassword: mustChangePassword === true, resetRequestedAt, hasPassword: Boolean(passwordHash),
+    welcome_seen_at: welcome_seen_at ?? null,
+    tutorial_completed_at: tutorial_completed_at ?? null,
+    tutorial_hidden: tutorial_hidden === true };
 }
 
 function identifierValue(value) {
@@ -255,9 +259,29 @@ function updateTimer(input, own, time, create, owner) {
   }
 }
 
-export function createFocura(store, { masterEmail = "", now = Date.now, demo = false } = {}) {
+export function createFocura(store, { masterEmail = "", now = Date.now, demo = false, consentVersion = CONSENT_VERSION } = {}) {
   let pendingWrite = Promise.resolve();
   const master = emailAddress(masterEmail);
+
+  function latestConsentFor(records, userId) {
+    return (records || [])
+      .filter((entry) => entry.user_id === userId)
+      .sort((a, b) => String(b.accepted_at || "").localeCompare(String(a.accepted_at || "")))[0] || null;
+  }
+
+  function consentFields(latest) {
+    const valid = Boolean(latest && latest.consent_version === consentVersion);
+    return {
+      consent_version: latest?.consent_version ?? null,
+      consent_accepted_at: valid ? latest.accepted_at : null,
+      latest_consent: latest ? {
+        user_id: latest.user_id,
+        consent_version: latest.consent_version,
+        accepted_at: latest.accepted_at,
+        consent_items: latest.consent_items || {},
+      } : null,
+    };
+  }
 
   function serialize(operation) {
     const result = pendingWrite.then(operation);
@@ -277,7 +301,8 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
     requireValue(!account?.registrationPending, "Pendaftaran menunggu persetujuan.", 409);
     requireValue(allowed.has(email), "Email belum diizinkan Admin.", 403);
     if (!account && email === master) {
-      return { id: randomUUID(), email, role: "admin", enabled: true, fullName: profile.name || email };
+      return { id: randomUUID(), email, role: "admin", enabled: true, fullName: profile.name || email,
+        welcome_seen_at: null, tutorial_completed_at: null, tutorial_hidden: false };
     }
     requireValue(account && ROLES.includes(account.role) && (!schoolRole(account.role) || account.schoolId), "Peran atau penugasan akun belum lengkap.", 403);
     requireValue(account.enabled, "Akses akun tidak tersedia.", 403);
@@ -286,12 +311,19 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
 
   async function context(sessionId) {
     requireValue(sessionId, "Silakan masuk.", 401);
-    const [emails, { Akun, Sesi }] = await Promise.all([store.emails(), store.read("Akun", "Sesi")]);
+    const [emails, { Akun, Sesi, Consents = [] }] = await Promise.all([store.emails(), store.read("Akun", "Sesi", "Consents")]);
     const session = Sesi.find((entry) => entry.id === sessionId);
     const actor = session && Akun.find((account) => account.id === session.accountId);
     requireValue(actor?.enabled && ROLES.includes(actor.role) && !actor.registrationPending && !actor.registrationRejected && (!schoolRole(actor.role) || actor.schoolId) &&
       (actor.role !== "admin" || emails.has(actor.email)) && liveSession(session, now()), "Sesi sudah berakhir atau akses akun dinonaktifkan.", 401);
-    return { actor: publicAccount(actor), emails, accounts: Akun, sessions: Sesi };
+    const latest = latestConsentFor(Consents, actor.id);
+    return {
+      actor: { ...publicAccount(actor), welcome_seen_at: session.welcomeSeenAt ?? null, ...consentFields(latest) },
+      session,
+      emails,
+      accounts: Akun,
+      sessions: Sesi,
+    };
   }
 
   function allow(access, ...roles) {
@@ -523,7 +555,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
         }
         await store.write([["Akun", { id: randomUUID(), role, [identifierField[role]]: code, fullName, schoolId: input.schoolId,
           classId, enabled: false, registrationPending: true, passwordHash: await hashPassword(input.password),
-          mustChangePassword: false }]]);
+          mustChangePassword: false, welcome_seen_at: null, tutorial_completed_at: null, tutorial_hidden: false }]]);
       });
     },
 
@@ -618,6 +650,83 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
       });
     },
 
+    markWelcomeSeen(access) {
+      allow(access, "student", "bk", "admin");
+      return serialize(async () => {
+        const { Akun, Sesi, Consents = [] } = await store.read("Akun", "Sesi", "Consents");
+        const account = Akun.find((entry) => entry.id === access.actor.id);
+        const session = Sesi.find((entry) => entry.id === access.session?.id);
+        requireValue(account && session, "Akun atau sesi tidak ditemukan.", 404);
+        const latest = latestConsentFor(Consents, account.id);
+        if (session.welcomeSeenAt) {
+          return { ...publicAccount(account), welcome_seen_at: session.welcomeSeenAt, ...consentFields(latest) };
+        }
+        const seenAt = new Date(now()).toISOString();
+        const updatedAccount = { ...account, welcome_seen_at: seenAt };
+        const updatedSession = { ...session, welcomeSeenAt: seenAt };
+        await store.write([["Akun", updatedAccount], ["Sesi", updatedSession]]);
+        return { ...publicAccount(updatedAccount), welcome_seen_at: seenAt, ...consentFields(latest) };
+      });
+    },
+
+    updateTutorial(access, input) {
+      allow(access, "student", "bk", "admin");
+      return serialize(async () => {
+        requireValue(typeof input?.hidden === "boolean", "Pilihan visibilitas tutorial tidak valid.");
+        const { Akun, Consents = [] } = await store.read("Akun", "Consents");
+        const account = Akun.find((entry) => entry.id === access.actor.id);
+        requireValue(account, "Akun tidak ditemukan.", 404);
+        const updated = {
+          ...account,
+          tutorial_completed_at: account.tutorial_completed_at || new Date(now()).toISOString(),
+          tutorial_hidden: input.hidden,
+        };
+        await store.write([["Akun", updated]]);
+        const latest = latestConsentFor(Consents, account.id);
+        return { ...publicAccount(updated), welcome_seen_at: access.session?.welcomeSeenAt ?? null, ...consentFields(latest) };
+      });
+    },
+
+    async listConsents(access) {
+      allow(access, "student", "bk", "admin");
+      const { Consents = [] } = await store.read("Consents");
+      const history = Consents
+        .filter((entry) => entry.user_id === access.actor.id)
+        .sort((a, b) => String(b.accepted_at || "").localeCompare(String(a.accepted_at || "")))
+        .map(({ user_id, consent_version, accepted_at, consent_items }) => ({
+          user_id, consent_version, accepted_at, consent_items: consent_items || {},
+        }));
+      return { current_version: consentVersion, consents: history };
+    },
+
+    saveConsent(access, input) {
+      allow(access, "student", "bk", "admin");
+      return serialize(async () => {
+        requireValue(input && typeof input === "object" && !Array.isArray(input), "Data persetujuan tidak valid.");
+        requireValue(input.version === consentVersion, "Versi persetujuan telah diperbarui. Muat ulang halaman untuk meninjau teks terbaru.", 409);
+        requireValue(input.items && typeof input.items === "object" && !Array.isArray(input.items), "Pilihan butir persetujuan tidak valid.");
+        const time = now();
+        const visibleItems = getConsentItemsForUser(access.actor, time);
+        const consentItems = {};
+        for (const item of visibleItems) {
+          const accepted = input.items[item.id] === true;
+          if (item.required) {
+            requireValue(accepted, "Semua butir persetujuan wajib harus dicentang terlebih dahulu.");
+          }
+          consentItems[item.id] = accepted;
+        }
+        const record = {
+          id: randomUUID(),
+          user_id: access.actor.id,
+          consent_version: consentVersion,
+          accepted_at: new Date(time).toISOString(),
+          consent_items: consentItems,
+        };
+        await store.write([["Consents", record]]);
+        return { ...access.actor, ...consentFields(record) };
+      });
+    },
+
     startPasswordSession(role, identifier, password) {
       return serialize(async () => {
         const invalid = () => new AppError(401, "NIS/NIP atau password salah.", "InvalidCredentials");
@@ -643,7 +752,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
         requireValue(!account.registrationPending, "Pendaftaranmu menunggu persetujuan.", 409, "RegistrationPending");
         requireValue(account.enabled && !account.registrationRejected && account.schoolId,
           "Akses akun tidak tersedia. Hubungi Guru BK atau Admin.", 403, "AccessDisabled");
-        const session = { id: randomUUID(), accountId: account.id, startedAt: time, expiresAt: time + SESSION_AGE * 1000 };
+        const session = { id: randomUUID(), accountId: account.id, startedAt: time, expiresAt: time + SESSION_AGE * 1000, welcomeSeenAt: null };
         const { resetRequestedAt, ...current } = account;
         await store.write([["Akun", { ...current, failedAttempts: 0, lockedUntil: 0, lastLoginAt: time }], ["Sesi", session]]);
         return session.id;
@@ -671,7 +780,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
       return serialize(async () => {
         const account = await loginAccount(profile);
         const time = now();
-        const session = { id: randomUUID(), accountId: account.id, startedAt: time, expiresAt: time + SESSION_AGE * 1000 };
+        const session = { id: randomUUID(), accountId: account.id, startedAt: time, expiresAt: time + SESSION_AGE * 1000, welcomeSeenAt: null };
         await store.write([["Akun", { ...account, googleSub: profile.sub, lastLoginAt: time }], ["Sesi", session]]);
         return session.id;
       });
@@ -747,7 +856,10 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
         const enabled = input.enabled ?? previous?.enabled ?? true;
         requireValue(typeof enabled === "boolean", "Status izin login tidak valid.");
         const classId = role === "student" && previous?.schoolId === schoolId ? previous?.classId || null : null;
-        const account = { ...previous, id: id || randomUUID(), email: email || undefined, fullName, role, schoolId, classId, ...identifiers, enabled };
+        const account = { ...previous, id: id || randomUUID(), email: email || undefined, fullName, role, schoolId, classId, ...identifiers, enabled,
+          welcome_seen_at: previous?.welcome_seen_at ?? null,
+          tutorial_completed_at: previous?.tutorial_completed_at ?? null,
+          tutorial_hidden: previous?.tutorial_hidden === true };
         if (previous?.registrationPending && enabled) account.registrationPending = false;
         if (previous?.registrationRejected && enabled) account.registrationRejected = false;
         if (enabled) delete account.claimed;
@@ -774,6 +886,32 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
       const grade = Kelas.find((entry) => entry.id === access.actor.classId && entry.schoolId === access.actor.schoolId);
       return { kelas: preview ? "Pratinjau Admin" : grade?.name || "Belum Memiliki Kelas",
         data: learningData(Belajar.filter((entry) => entry.owner === owner), now()) };
+    },
+
+    async profile(access) {
+      const { actor } = access;
+      if (!actor.schoolId) {
+        return { schoolName: "", kelas: actor.role === "student" ? "Belum memiliki kelas" : "", activeTimer: null };
+      }
+      const tabs = actor.role === "student" ? ["Sekolah", "Kelas", "Belajar"] : ["Sekolah"];
+      const { Sekolah = [], Kelas = [], Belajar = [] } = await store.read(...tabs);
+      const school = Sekolah.find((entry) => entry.id === actor.schoolId);
+      const grade = actor.role === "student"
+        ? Kelas.find((entry) => entry.id === actor.classId && entry.schoolId === actor.schoolId)
+        : null;
+      const timer = actor.role === "student"
+        ? Belajar.find((entry) => entry.owner === actor.id && entry.kind === "focusTimer")
+        : null;
+      return {
+        schoolName: school?.name || "",
+        kelas: actor.role === "student" ? (grade?.name || "Belum memiliki kelas") : "",
+        activeTimer: timer ? {
+          durationMinutes: timer.durationMinutes,
+          deadline: timer.deadline,
+          remainingMs: timer.remainingMs,
+          serverNow: now(),
+        } : null,
+      };
     },
 
     updateLearning(access, input, preview = false) {

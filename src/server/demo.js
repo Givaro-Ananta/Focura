@@ -20,14 +20,14 @@ export function createDemoStore() {
   const [firstSchool, secondSchool] = DEFAULT_SCHOOLS;
   const tables = {
     Akun: [
-      { id: "bk-1", fullName: "Guru BK Demo 1", email: "bk1@focura.test", role: "bk", schoolId: firstSchool.id, enabled: true },
-      { id: "bk-2", fullName: "Guru BK Demo 2", email: "bk2@focura.test", role: "bk", schoolId: firstSchool.id, enabled: true },
-      { id: "siswa-1", fullName: "Siswa Demo 1", email: "siswa1@focura.test", role: "student", schoolId: firstSchool.id, classId: "bl-1-xi", nis: "001", enabled: true },
-      { id: "siswa-2", fullName: "Siswa Demo 2", email: "siswa2@focura.test", role: "student", schoolId: secondSchool.id, classId: "bl-2-xi", nis: "002", enabled: true },
+      { id: "bk-1", fullName: "Guru BK Demo 1", email: "bk1@focura.test", role: "bk", schoolId: firstSchool.id, enabled: true, welcome_seen_at: null, tutorial_completed_at: null, tutorial_hidden: false },
+      { id: "bk-2", fullName: "Guru BK Demo 2", email: "bk2@focura.test", role: "bk", schoolId: firstSchool.id, enabled: true, welcome_seen_at: null, tutorial_completed_at: null, tutorial_hidden: false },
+      { id: "siswa-1", fullName: "Siswa Demo 1", email: "siswa1@focura.test", role: "student", schoolId: firstSchool.id, classId: "bl-1-xi", nis: "001", enabled: true, welcome_seen_at: null, tutorial_completed_at: null, tutorial_hidden: false },
+      { id: "siswa-2", fullName: "Siswa Demo 2", email: "siswa2@focura.test", role: "student", schoolId: secondSchool.id, classId: "bl-2-xi", nis: "002", enabled: true, welcome_seen_at: null, tutorial_completed_at: null, tutorial_hidden: false },
     ],
     Sekolah: structuredClone(DEFAULT_SCHOOLS),
     Kelas: [{ id: "bl-1-xi", schoolId: firstSchool.id, name: "XI" }, { id: "bl-2-xi", schoolId: secondSchool.id, name: "XI" }],
-    Sesi: [], Belajar: [], Modul: [], Angket: [],
+    Sesi: [], Belajar: [], Modul: [], Angket: [], Consents: [],
   };
   const allowed = new Set([demoProfile.email, ...tables.Akun.map((account) => account.email)]);
   return {

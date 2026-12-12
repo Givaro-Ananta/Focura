@@ -1,7 +1,8 @@
-import { api, loginUser } from "../../services/auth.js";
+import { api, getActiveSession, loginUser } from "../../services/auth.js";
 import { syncDropdown } from "../../utils/dropdowns.js";
 import { escapeHtml, setFeedback, setPasswordVisibility, showDialog, wirePasswordToggle } from "../../utils/ui.js";
 import { pagePath } from "../../constants/workspaces.js";
+import { getHomePath, getNextOnboardingStep, ONBOARDING_ROUTES } from "../../constants/onboarding.js";
 
 const LOGIN_ERRORS = {
   InvalidCredentials: "NIS/NIP atau password salah. Periksa kembali isianmu.",
@@ -176,7 +177,7 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
   }
 
   function show() {
-    loading?.remove();
+    if (loading) loading.hidden = true;
     document.getElementById("student-app-view")?.classList.add("hidden");
     document.getElementById("admin-app-view")?.classList.add("hidden");
     authView.classList.remove("hidden");
@@ -548,7 +549,19 @@ export function setupLogin({ demo = false, adminLogin = false, workspace = "", s
         setBusy(false);
         return;
       }
-      window.location.assign(result?.url || destination());
+      let targetUrl = result?.url || destination();
+      try {
+        const sessionUser = await getActiveSession();
+        if (sessionUser && !sessionUser.mustChangePassword) {
+          const nextStep = getNextOnboardingStep(sessionUser);
+          if (nextStep !== getHomePath(sessionUser) && nextStep !== ONBOARDING_ROUTES.tutorial) {
+            targetUrl = nextStep;
+          }
+        }
+      } catch {
+        // Fallback ke tujuan default; initializeApp tetap memeriksa alur onboarding.
+      }
+      window.location.assign(targetUrl);
     } catch (error) {
       setAlert(error.message || "Login gagal dimulai. Silakan coba lagi.");
       setBusy(false);

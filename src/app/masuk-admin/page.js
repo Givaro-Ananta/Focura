@@ -1,5 +1,7 @@
 import FocuraShell from "../shell.js";
 
+export const dynamic = "force-dynamic";
+
 export const metadata = {
   title: "Akses Admin | Focura",
   description: "Halaman masuk khusus Admin Focura.",

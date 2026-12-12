@@ -33,7 +33,7 @@ function monitoring({ totals, surveyRespondents, survey, barrierRespondents, bar
     : emptyState("Belum ada siswa yang memilih hambatan belajar.", { icon: "search-alert" });
 
   return `${totalsList([["Peserta didik", totals.students], ["Respons angket awal", surveyRespondents], ["Siswa mengisi pemetaan", barrierRespondents]])}
-    <div class="analytics-grid dashboard-fill">
+    <div class="analytics-grid dashboard-fill" data-tour="bk-pemantauan-charts">
       <section class="card"><h2 class="panel-title">Hasil angket kebutuhan awal</h2>${surveyChart}</section>
       <section class="card"><h2 class="panel-title">Kategori hambatan konsentrasi</h2>${barrierChart}</section>
     </div>
@@ -62,7 +62,7 @@ export async function setupBkPage(section, { content, feedback, actions, bkApi, 
     try {
       const summary = await bkApi("bk/summary");
       const { school, totals } = summary;
-      const home = `${totalsList([["Peserta didik", totals.students], ["Siswa dengan aktivitas RPL", totals.activeLearners], ["Mencapai minimal 3 dari 4 aktivitas RPL", totals.rplAchieved]])}
+      const home = `<div data-tour="bk-beranda-summary">${totalsList([["Peserta didik", totals.students], ["Siswa dengan aktivitas RPL", totals.activeLearners], ["Mencapai minimal 3 dari 4 aktivitas RPL", totals.rplAchieved]])}</div>
         <section class="card dashboard-fill"><h2 class="panel-title">Aktivitas pendampingan</h2>
           <p class="panel-description">${totals.activeLearners ? `${esc(totals.focusCount)} sesi fokus, ${esc(totals.doneTasks)} tugas selesai, dan ${esc(totals.reflectionCount)} refleksi tercatat.` : "Belum ada aktivitas belajar yang tercatat di sekolah penugasan."}</p>
           <div class="workspace-actions"><a class="btn btn-primary" href="${esc(workspacePath("siswa"))}">Lihat peserta didik</a><a class="btn btn-outline" href="${esc(workspacePath("pemantauan"))}">Buka pemantauan</a></div>
@@ -85,7 +85,7 @@ export async function setupBkPage(section, { content, feedback, actions, bkApi, 
 }
 
 async function setupMaterials(content, feedback, actions, bkApi) {
-  actions.innerHTML = `<button type="button" class="btn btn-primary btn-accent">${svgIcon("plus")}Tambah</button>`;
+  actions.innerHTML = `<button type="button" class="btn btn-primary btn-accent" data-tour="bk-materi-add">${svgIcon("plus")}Tambah</button>`;
   const add = actions.querySelector("button");
   let modules = [];
   let busy = false;
@@ -173,7 +173,7 @@ function setupDatabase(content, feedback, actions, bkApi) {
       button.disabled = false;
     }
   };
-  content.innerHTML = `<section class="card">
+  content.innerHTML = `<section class="card" data-tour="bk-database-survey">
     <h2 class="panel-title">Impor angket kebutuhan awal</h2>
     <p class="panel-description">Masukkan satu respons anonim per baris. Isi Kode_Respons dengan kode unik berbentuk teks, lalu isi empat kolom jawaban dengan skor 1 (sangat tidak setuju) sampai 5 (sangat setuju). Gunakan tab Angket_Awal atau CSV dengan kolom yang sama.</p>
     <dl class="survey-columns">${Object.entries(SURVEY_ITEMS).map(([key, label]) => `<div><dt>${esc(key)}</dt><dd>${esc(label)}</dd></div>`).join("")}</dl>
