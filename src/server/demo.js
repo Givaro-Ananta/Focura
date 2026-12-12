@@ -32,7 +32,6 @@ export function createDemoStore() {
   const allowed = new Set([demoProfile.email, ...tables.Akun.map((account) => account.email)]);
   return {
     async emails() { return new Set(allowed); },
-    async addEmail(email) { allowed.add(email); },
     async removeEmail(email) { allowed.delete(email); },
     async read(...names) {
       return Object.fromEntries(names.map((name) => [name, structuredClone(tables[name])]));

@@ -163,8 +163,5 @@ export function getConsentItemsForUser(user, referenceMs = Date.now()) {
 }
 
 export function hasValidConsent(user, requiredVersion = CONSENT_VERSION) {
-  if (!user) return false;
-  if (!user.consent_accepted_at) return false;
-  if (user.consent_version) return user.consent_version === requiredVersion;
-  return true;
+  return Boolean(user?.consent_accepted_at && user?.consent_version === requiredVersion);
 }

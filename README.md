@@ -35,7 +35,7 @@ Pasang dependensi dengan `npm ci`. Salin `.env.example` ke `.env.local`, lalu is
 | `NEXTAUTH_SECRET` | Rahasia acak yang hanya tersedia di server. Buat dengan `openssl rand -base64 32`. |
 | `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET` | Kredensial OAuth Web Client. Daftarkan `http://localhost:3000/api/auth/callback/google` sebagai redirect URI untuk pengembangan, dan callback HTTPS yang setara untuk host produksi. |
 | `GOOGLE_SERVICE_ACCOUNT_EMAIL`, `GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY` | Email dan private key service account dari proyek dengan Google Sheets API aktif. Simpan private key dalam nilai yang dikutip. Tanda baris baru yang ditulis sebagai `\n` juga didukung. |
-| `GOOGLE_ALLOWLIST_SPREADSHEET_ID` | ID Google Sheets privat untuk daftar izin. Buat tab `Email` dengan header `email` di sel A1. Berikan akses Editor kepada service account agar Focura dapat menambahkan email dari menu Akun. |
+| `GOOGLE_ALLOWLIST_SPREADSHEET_ID` | ID Google Sheets privat untuk daftar izin. Buat tab `Email` dengan header `email` di sel A1. Berikan akses Editor kepada service account agar Focura dapat mencabut izin masuk dari menu Akun. |
 | `GOOGLE_DATA_SPREADSHEET_ID` | ID spreadsheet operasional yang berbeda. Bagikan dengan akses Editor ke service account. |
 | `FOCURA_MASTER_EMAIL` | Email Google Master Admin pertama. Masukkan juga email ini ke tab `Email`. |
 | `FOCURA_OAUTH_TESTING` | Opsional. Bawaan `1` untuk menampilkan pengingat bahwa aplikasi Google OAuth mungkin masih berstatus Testing di halaman masuk admin; ubah ke `0` setelah aplikasi OAuth dipublish ke Production di Google Cloud Console. |
@@ -53,7 +53,7 @@ Jalankan `npm run setup:sheets` sekali untuk menyiapkan tab operasional. Setelah
 - **Lupa password siswa** diteruskan ke Guru BK sekolah. **Lupa password Guru BK** diteruskan ke Admin Central. Petugas memilih tombol reset pada daftar akun, lalu menyerahkan password sementara yang hanya ditampilkan sekali. Pengguna wajib membuat password baru saat pertama masuk.
 - Satu akun dapat memakai satu sesi aktif dengan batas absolut 8 jam dan batas idle 30 menit. Tab dalam browser yang sama memakai sesi yang sama. Keluar mencabut sesi, dan petugas dapat mengakhiri sesi dari daftar akun atau siswa. Mode demo mengizinkan beberapa sesi.
 - Batas login berlaku per alamat IP dan penguncian sementara berlaku per kombinasi NIS/NIP dan IP. Pendaftaran serta permintaan lupa password juga dibatasi per IP. Gunakan `npm run dev` atau `npm start` agar handler menerima alamat koneksi Node.js.
-- Untuk akun Admin Central, tambahkan email ke tab `Email` lalu buat profil dari menu **Akun**. Jika penyimpanan akun terhenti setelah email ditambahkan, muat ulang menu **Akun** dan lanjutkan dari **Buat profil** atau **Tinjau pendaftaran**.
+- Untuk akun Admin, tambahkan email ke tab `Email` terlebih dahulu. Setelah itu buat profil atau ubah peran akun yang sudah ada dari menu **Akun**.
 
 ### Batasan Google Sheets
 

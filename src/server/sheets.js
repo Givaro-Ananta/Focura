@@ -49,13 +49,13 @@ export function createSheetsStore({ connect = connection, send = request, now = 
   const cache = new Map();
   let sheetProperties;
 
-  async function retry(id, path, payload, retryServerError = true) {
+  async function retry(id, path, payload) {
     for (let attempt = 0; ; attempt++) {
       try {
         return await send(id, path, payload);
       } catch (error) {
         const status = Number(error.response?.status ?? error.code);
-        if (attempt < 2 && (status === 429 || (retryServerError && status >= 500 && status < 600))) {
+        if (attempt < 2 && (status === 429 || (status >= 500 && status < 600))) {
           await delay(1000 * 2 ** attempt + Math.floor(Math.random() * 250));
           continue;
         }
@@ -98,10 +98,10 @@ export function createSheetsStore({ connect = connection, send = request, now = 
     return Object.fromEntries(tables.map((table) => [table, structuredClone(byTable[table].records)]));
   }
 
-  async function writeRequest(id, path, payload, retryServerError) {
+  async function writeRequest(id, path, payload) {
     cache.clear();
     try {
-      return await retry(id, path, payload, retryServerError);
+      return await retry(id, path, payload);
     } finally {
       cache.clear();
     }
@@ -113,14 +113,10 @@ export function createSheetsStore({ connect = connection, send = request, now = 
   }
 
   return {
-    async emails() {
+    async emails({ fresh = false } = {}) {
+      if (fresh) cache.delete("Email");
       const values = await allowlistValues();
       return new Set(values.map(([value]) => emailAddress(value)).filter((email) => /^[^\s@]+@[^\s@]+$/.test(email)));
-    },
-
-    async addEmail(email) {
-      const { allowlist } = connect();
-      await writeRequest(allowlist, "/values/Email%21A%3AA:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS", { values: [[email]] }, false);
     },
 
     async removeEmail(email) {

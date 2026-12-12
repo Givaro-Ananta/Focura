@@ -10,6 +10,7 @@ import { getStudentData, loadStudentData, loadStudentModules, updateStudentData,
 import { exportStudentWorkbook, importReportText, importStudentWorkbook } from "../utils/excel-sync.js";
 import { syncDropdown } from "../utils/dropdowns.js";
 import { setupFocusTimer } from "./student/focus-timer.js";
+import { paginate, paginationControls } from "../utils/pagination.js";
 import { JAKARTA } from "../constants/learning-rules.js";
 import { setupLogin } from "./auth/login.js";
 import { setupMonitor } from "./staff/monitor.js";
@@ -142,6 +143,7 @@ const STUDENT_SECTIONS = STUDENT_SECTION_IDS;
 let focusTimerControl;
 let studentViewListeners;
 let activeEditTaskId = null;
+let taskPage = 1;
 let previousRplCount = 0;
 
 function renderSharedStudentNavigation(studentNav, bottomList, extraNav) {
@@ -565,6 +567,8 @@ function refreshStudentPanels() {
 function renderTasks(tasks) {
   const filter = document.getElementById("task-filter").value;
   const visible = tasks.filter(({ completed }) => filter === "all" || completed === (filter === "done"));
+  const result = paginate(visible, taskPage);
+  taskPage = result.page;
   const doneCount = tasks.filter((task) => task.completed).length;
   const openCount = tasks.length - doneCount;
   const summaryEl = document.getElementById("task-summary");
@@ -572,7 +576,7 @@ function renderTasks(tasks) {
     summaryEl.textContent = tasks.length ? `${openCount} belum selesai, ${doneCount} selesai` : "";
   }
   const list = document.getElementById("student-task-list");
-  list.innerHTML = visible.map((task) => `
+  list.innerHTML = result.rows.map((task) => `
     <div class="task-row${task.completed ? " is-complete" : ""}${task.id === activeEditTaskId ? " is-editing" : ""}" data-task-id="${escapeHtml(task.id)}">
       <label><input type="checkbox"${task.completed ? " checked" : ""}/><span>${escapeHtml(task.title)}</span></label>
       <div class="workspace-actions">
@@ -581,6 +585,7 @@ function renderTasks(tasks) {
         <button type="button" class="icon-action-btn is-destructive" data-task-action="delete" aria-label="Hapus ${escapeHtml(task.title)}" title="Hapus"><svg class="ui-icon" aria-hidden="true"><use href="/assets/svg/interface.svg#trash" /></svg></button>
       </div>
     </div>`).join("") || emptyState("Tidak ada tugas pada filter ini.", { icon: "list-todo" });
+  document.getElementById("student-task-pagination").innerHTML = paginationControls(result, "daftar tugas");
 
   const select = document.getElementById("focus-task");
   const value = select.value;
@@ -599,6 +604,17 @@ function setupTaskManager() {
   const cancel = document.getElementById("task-cancel");
   const filter = document.getElementById("task-filter");
   const list = document.getElementById("student-task-list");
+  const pagination = document.getElementById("student-task-pagination");
+  taskPage = 1;
+  pagination.onclick = ({ target }) => {
+    const button = target.closest("button[data-page]");
+    if (!button) return;
+    const direction = Math.sign(Number(button.dataset.page) - taskPage);
+    taskPage = Number(button.dataset.page);
+    renderTasks(getStudentData().tasks);
+    list.scrollTop = 0;
+    (pagination.querySelector(`button[data-page="${taskPage + direction}"]:enabled`) || pagination.querySelector("button:enabled"))?.focus();
+  };
   const reset = () => {
     activeEditTaskId = null;
     form.reset();
@@ -610,7 +626,10 @@ function setupTaskManager() {
     renderTasks(getStudentData().tasks);
     title.focus();
   };
-  filter.onchange = () => renderTasks(getStudentData().tasks);
+  filter.onchange = () => {
+    taskPage = 1;
+    renderTasks(getStudentData().tasks);
+  };
   form.onsubmit = async (event) => {
     event.preventDefault();
     submit.disabled = true;

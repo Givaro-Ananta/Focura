@@ -10,6 +10,10 @@ import { JAKARTA, SURVEY_ITEMS } from "../constants/learning-rules.js";
 const taskColumns = ["Tugas", "Prioritas", "Status", "Tanggal"];
 const surveyColumns = ["Kode_Respons", ...Object.keys(SURVEY_ITEMS)];
 
+function safeCell(value) {
+  return typeof value === "string" && /^[=+\-@\t\r]/.test(value) ? "'" + value : value;
+}
+
 function safeFilePart(value) {
   return String(value ?? "")
     .replace(/[\\/:*?"<>|]+/g, "")
@@ -29,10 +33,10 @@ export function exportStudentWorkbook(user, data) {
   // Sheet 1: Profil & Ringkasan Progres
   const summaryRows = [
     ["FOCURA — LAPORAN PROGRES BELAJAR SISWA"],
-    ["Nama Lengkap", user.fullName],
-    ["NIS", user.nis || "-"],
-    ["Kelas", user.kelas],
-    ["Email Akun", user.email],
+    ["Nama Lengkap", safeCell(user.fullName)],
+    ["NIS", safeCell(user.nis) || "-"],
+    ["Kelas", safeCell(user.kelas)],
+    ["Email Akun", safeCell(user.email)],
     ["Total Tugas Selesai", data.tasks.filter((t) => t.completed).length],
     ["Total Sesi Fokus", data.focusSessions.length],
     ["Total Refleksi Belajar", data.reflections.length],
@@ -44,10 +48,10 @@ export function exportStudentWorkbook(user, data) {
   // Sheet 2: Daftar Tugas & Prioritas
   const taskRows = data.tasks.map((t, idx) => ({
     No: idx + 1,
-    Tugas: t.title,
+    Tugas: safeCell(t.title),
     Prioritas: t.priority,
     Status: t.completed ? "Selesai" : "Belum Selesai",
-    Tanggal: t.createdAt
+    Tanggal: safeCell(t.createdAt)
   }));
   const wsTasks = window.XLSX.utils.json_to_sheet(taskRows, { header: ["No", ...taskColumns] });
   window.XLSX.utils.book_append_sheet(wb, wsTasks, "Atur_Tugas");
@@ -55,7 +59,7 @@ export function exportStudentWorkbook(user, data) {
   // Sheet 3: Riwayat Sesi Fokus
   const focusRows = data.focusSessions.map((s, idx) => ({
     No: idx + 1,
-    Topik_Belajar: s.topic,
+    Topik_Belajar: safeCell(s.topic),
     Durasi_Menit: s.durationMinutes,
     Waktu_Selesai: s.completedAt
   }));
@@ -68,9 +72,9 @@ export function exportStudentWorkbook(user, data) {
   const reflectionRows = data.reflections.map((r, idx) => ({
     No: idx + 1,
     Tanggal: r.date,
-    Materi_Dipelajari: r.learned,
-    Perasaan_Saat_Belajar: r.feeling,
-    Rencana_Perbaikan: r.improvement
+    Materi_Dipelajari: safeCell(r.learned),
+    Perasaan_Saat_Belajar: safeCell(r.feeling),
+    Rencana_Perbaikan: safeCell(r.improvement)
   }));
   const wsRef = window.XLSX.utils.json_to_sheet(
     reflectionRows.length ? reflectionRows : [{ No: 1, Tanggal: "-", Materi_Dipelajari: "-", Perasaan_Saat_Belajar: "-", Rencana_Perbaikan: "-" }]
@@ -143,11 +147,11 @@ export function exportAdminRecapWorkbook(students, summary) {
   const wb = window.XLSX.utils.book_new();
   const recapRows = students.map((student, index) => ({
     No: index + 1,
-    NIS: student.nis || "-",
-    Nama_Peserta_Didik: student.fullName,
-    Sekolah: student.school,
-    Kelas: student.kelas,
-    Email: student.email,
+    NIS: safeCell(student.nis) || "-",
+    Nama_Peserta_Didik: safeCell(student.fullName),
+    Sekolah: safeCell(student.school),
+    Kelas: safeCell(student.kelas),
+    Email: safeCell(student.email),
     Tugas_Selesai: `${student.doneTasks}/${student.tasks}`,
     Jumlah_Sesi_Fokus: student.focusCount,
     Jumlah_Refleksi: student.reflectionCount,

@@ -703,3 +703,77 @@ test("[Kontrol audit] Guru BK hanya menerima data pendampingan siswa sekolahnya"
   await assert.rejects(service.resetPassword(bk, studentB.id), { status: 403 });
   assert.doesNotMatch(JSON.stringify(await service.bkStudents(bk)), /passwordHash|Catatan privat|Tugas privat/);
 });
+
+test("[F-12] Persetujuan tanpa versi atau dengan versi lama tidak berlaku", () => {
+  const consent_accepted_at = "2026-12-12T00:00:00.000Z";
+  for (const consent_version of [null, undefined, "", "1.1.0"]) {
+    assert.equal(hasValidConsent({ consent_accepted_at, consent_version }), false);
+  }
+  assert.equal(hasValidConsent({ consent_accepted_at, consent_version: CONSENT_VERSION }), true);
+});
+
+test("[F-12] Lupa password memakai cooldown per akun, respons seragam, dan reset petugas mencabut sesi", async () => {
+  const { createApiHandler } = await import("../src/server/api-handler.js");
+  const { service, login, studentA, bkA, tables, advanceTime } = createAuditFixture();
+  const api = createApiHandler({ focura: service });
+  const origin = process.env.NEXTAUTH_URL ? new URL(process.env.NEXTAUTH_URL).origin : "http://focura.test";
+  const send = (identifier) => api(new Request(origin + "/api/public/forgot", {
+    method: "POST", headers: { origin }, body: JSON.stringify({ role: "student", identifier }),
+  }), { params: Promise.resolve({ focura: ["public", "forgot"] }) });
+  const { sid } = await login(studentA);
+  const response = await send(studentA.nis);
+  assert.equal(response.status, 200);
+  const unknown = await send("tidak-ada");
+  assert.equal(unknown.status, 200);
+  assert.deepEqual(await response.json(), await unknown.json());
+  const readResetTime = () => tables.Akun.find(({ id }) => id === studentA.id).resetRequestedAt;
+  const firstTime = readResetTime();
+  advanceTime(9 * 60_000);
+  await send(studentA.nis);
+  assert.equal(readResetTime(), firstTime);
+  await service.context(sid);
+  advanceTime(60_000);
+  await send(studentA.nis);
+  assert.ok(readResetTime() > firstTime);
+  const { ctx } = await login(bkA);
+  await service.resetPassword(ctx, studentA.id);
+  await assert.rejects(service.context(sid), { status: 401 });
+});
+
+test("[F-12] Promosi Admin memerlukan email yang sudah ada di allowlist", async () => {
+  const { service, login, admin, studentA, tables, emails } = createAuditFixture();
+  const { ctx } = await login(admin);
+  const { sid, ctx: student } = await login(studentA);
+  await service.saveConsent(student, {
+    version: CONSENT_VERSION,
+    items: { data_processing: true, data_visibility: true, usage_rules: true, parental_notice: true },
+  });
+  emails.delete(studentA.email);
+  await assert.rejects(service.saveAccount(ctx, { role: "admin" }, studentA.id), /tab Email/);
+  assert.equal(emails.has(studentA.email), false);
+  assert.equal(tables.Akun.find(({ id }) => id === studentA.id).role, "student");
+  emails.add(studentA.email);
+  await service.saveAccount(ctx, { role: "admin" }, studentA.id);
+  await assert.rejects(service.context(sid), { status: 401 });
+  assert.equal(tables.Akun.find(({ id }) => id === studentA.id).role, "admin");
+  const { sid: promotedSid, ctx: promoted } = await login(studentA);
+  assert.equal(hasValidConsent(promoted.actor), false);
+  await service.saveConsent(promoted, {
+    version: CONSENT_VERSION,
+    items: { data_processing: true, data_visibility: true, usage_rules: true },
+  });
+  assert.equal(hasValidConsent((await service.context(promotedSid)).actor), true);
+});
+
+test("[F-12] Batas halaman 50 baris, filter dan perubahan jumlah baris", async () => {
+  const { paginate, paginationControls } = await import("../src/utils/pagination.js");
+  const items = Array.from({ length: 101 }, (_, index) => index);
+  const first = paginate(items, 1);
+  assert.equal(first.rows.length, 50);
+  assert.deepEqual(paginate(items, 3).rows, [100]);
+  const filtered = paginate(items.filter((n) => n > 99), 3);
+  assert.equal(filtered.page, 1);
+  assert.deepEqual(filtered.rows, [100]);
+  assert.equal(paginationControls(filtered, "uji"), "");
+  assert.match(paginationControls(first, "uji"), /data-page="0" disabled/);
+});

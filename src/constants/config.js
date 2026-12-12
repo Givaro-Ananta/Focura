@@ -62,7 +62,7 @@ export const APP_CONFIG = {
     evaluasi: "Tinjau ketercapaian minimal tiga dari empat aktivitas Focura melalui pemetaan hambatan, penyusunan tugas, sesi fokus selesai, dan pencatatan refleksi. Gunakan indikator aktivitas dan diskusi sukarela. Isi refleksi tetap berada di ruang pribadi siswa.",
     tindakLanjut: "Peserta didik mencoba strategi fokus pada kegiatan belajar berikutnya. Guru BK memberi penguatan dan menyediakan konsultasi sukarela melalui formulir yang tersedia.",
     langkahPelaksanaan: [
-      { tahap: "1. Pendahuluan (10 Menit)", rincian: "Guru BK menyapa peserta didik, membangun suasana kondusif, menyampaikan tujuan layanan, menjelaskan prinsip privasi data & persetujuan sadar (informed consent), serta mengarahkan siswa masuk dengan akun Google yang terdaftar di Focura." },
+      { tahap: "1. Pendahuluan (10 Menit)", rincian: "Guru BK menyapa peserta didik, membangun suasana kondusif, menyampaikan tujuan layanan, menjelaskan prinsip privasi data & persetujuan sadar (informed consent), serta mengarahkan pengguna masuk dengan NIS/NIP dan password." },
       { tahap: "2. Kegiatan Inti — Eksplorasi & Identifikasi (15 Menit)", rincian: "Peserta didik membaca ringkasan di Beranda dan membuka modul di menu Materi, lalu mengisi fitur Kenali Hambatan secara non-diagnostik." },
       { tahap: "3. Kegiatan Inti — Latihan Fokus & Target (20 Menit)", rincian: "Guru BK memandu penyusunan prioritas pada fitur Atur Tugas, dilanjutkan simulasi sesi belajar terfokus menggunakan timer Mulai Fokus." },
       { tahap: "4. Kegiatan Inti — Diskusi Kelompok (10 Menit)", rincian: "Diskusi kelompok kecil mengenai studi kasus gangguan konsentrasi belajar siswa SMA dan perumusan strategi regulasi diri." },

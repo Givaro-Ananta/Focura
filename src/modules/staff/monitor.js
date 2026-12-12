@@ -1,6 +1,7 @@
 import { api } from "../../services/auth.js";
 import { setupBkPage } from "./bk.js";
 import { exportAdminRecapWorkbook } from "../../utils/excel-sync.js";
+import { paginate, paginationControls } from "../../utils/pagination.js";
 import { APP_CONFIG } from "../../constants/config.js";
 import { JAKARTA } from "../../constants/learning-rules.js";
 import { confirmDialog, emptyState, escapeHtml, setFeedback, setupMobileMenu, showDialog, showToast } from "../../utils/ui.js";
@@ -247,7 +248,7 @@ function accountForm(data, reference) {
     <label>Nama<input class="form-control" name="fullName" required maxlength="120" value="${escapeHtml(selected?.fullName)}"></label>
     <label>Peran<select class="form-control" name="role" required>${options(roleChoices, selected?.role || (reference ? "student" : ""))}</select></label>
     <label data-account-email>Email Google Admin<input class="form-control" type="email" name="email" maxlength="254"
-      value="${escapeHtml(address)}"${selected ? " readonly" : ""}></label>
+      value="${escapeHtml(address)}"${selected?.email ? " readonly" : ""}></label>
     <p class="workspace-meta" data-admin-email-note hidden>Tambahkan email admin ke daftar izin di spreadsheet sebelum menyimpan akun.</p>
     <label data-account-school>Sekolah<select class="form-control" name="schoolId">${options([["", "Pilih sekolah"], ...schoolOptions(data.schools)], selected?.schoolId)}</select></label>
     <label data-account-nis>NIS<input class="form-control" name="nis" maxlength="30" value="${escapeHtml(selected?.nis)}"></label>
@@ -407,6 +408,7 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
   let accountSearch = "";
   let accountRole = "";
   let accountState = "";
+  let page = 1;
   let data;
   let busy = false;
   const matchesSchool = (row) => !central || !school || row.schoolId === school;
@@ -424,15 +426,18 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
     ${section === "akun" ? `<button type="button" class="btn btn-primary btn-accent" data-action="add-account">${icon("plus")}Tambah</button>` : ""}
     ${section === "sekolah" ? `<button type="button" class="btn btn-primary btn-accent" data-action="add-school-or-class">${icon("plus")}Tambah</button>` : ""}`;
 
-  function setCount(shown, total, noun) {
+  function setCount(shown, total, noun, start = 0) {
     const countEl = document.getElementById("directory-count");
-    if (countEl) countEl.textContent = total ? `Menampilkan ${shown} dari ${total} ${noun}.` : "";
+    const visible = start && shown ? `${start + 1}–${start + shown}` : shown;
+    if (countEl) countEl.textContent = total ? `Menampilkan ${visible} dari ${total} ${noun}.` : "";
   }
 
   function renderStudentRows() {
-    const students = data.students.filter(matchesSchool).filter(matchesClass).filter(matchesSearch);
-    setCount(students.length, data.students.length, central ? "siswa" : "peserta didik");
-    document.getElementById("directory-results").innerHTML = central
+    const result = paginate(data.students.filter(matchesSchool).filter(matchesClass).filter(matchesSearch), page);
+    page = result.page;
+    const { rows: students, start } = result;
+    setCount(students.length, data.students.length, central ? "siswa" : "peserta didik", start);
+    const markup = central
       ? table(["Siswa", "Sekolah dan kelas", "Status sesi", "Progres", "Password", "Edit"],
         students.map((student) => [
           identity(student.fullName, [student.nis ? `NIS ${student.nis}` : "", student.email].filter(Boolean).join(", ")),
@@ -452,6 +457,8 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
         passwordCell(student),
         iconAction("edit-student", "pencil", `Ubah NIS dan kelas ${student.fullName}`, { id: student.id }),
       ]), "Tidak ada peserta didik yang cocok.", "graduation-cap");
+    document.getElementById("directory-results").innerHTML = markup;
+    document.getElementById("directory-pagination").innerHTML = paginationControls(result, "daftar siswa");
   }
 
   function renderTeacherRows() {
@@ -466,8 +473,11 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
 
   function renderAccountRows() {
     const { rows, total, empty } = accountRows(data, accountRole, accountState, accountSearch, user.id);
-    setCount(rows.length, total, "akun");
-    document.getElementById("directory-results").innerHTML = table(["Akun", "Peran", "Status akun", "Aksi"], rows, empty, "shield-check");
+    const result = paginate(rows, page);
+    page = result.page;
+    setCount(result.rows.length, total, "akun", result.start);
+    document.getElementById("directory-results").innerHTML = table(["Akun", "Peran", "Status akun", "Aksi"], result.rows, empty, "shield-check");
+    document.getElementById("directory-pagination").innerHTML = paginationControls(result, "daftar akun");
   }
 
   function render() {
@@ -478,7 +488,7 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
           <label>Cari peserta didik<input type="search" class="form-control" id="filter-student-search" value="${escapeHtml(search)}" placeholder="Nama, email, atau NIS"></label>
           <label>Kelas<select class="form-control" id="filter-class">${options([["", "Semua kelas"], ["unassigned", "Belum Memiliki Kelas"],
       ...data.classes.map(({ id, name }) => [id, name])], grade)}</select></label>
-        </div>`}<p id="directory-count" class="workspace-meta directory-count"></p><div id="directory-results" class="dashboard-panel" data-tour="bk-siswa-table"></div>`;
+        </div>`}<p id="directory-count" class="workspace-meta directory-count"></p><div id="directory-results" class="dashboard-panel" data-tour="bk-siswa-table"></div><div id="directory-pagination"></div>`;
       renderStudentRows();
     } else if (section === "guru-bk") {
       content.innerHTML = `${registrationPanel(data.registrations)}<div class="workspace-filters">
@@ -489,7 +499,7 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
     } else if (section === "sekolah") {
       content.innerHTML = schoolDirectory(data);
     } else if (section === "akun") {
-      content.innerHTML = `${accountFilters(data, accountRole, accountState, accountSearch)}<p id="directory-count" class="workspace-meta directory-count"></p><div id="directory-results" class="dashboard-panel"></div>`;
+      content.innerHTML = `${accountFilters(data, accountRole, accountState, accountSearch)}<p id="directory-count" class="workspace-meta directory-count"></p><div id="directory-results" class="dashboard-panel"></div><div id="directory-pagination"></div>`;
       renderAccountRows();
     } else {
       content.innerHTML = overview(data.stats);
@@ -724,20 +734,34 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
   content.addEventListener("input", (event) => {
     const { id, value } = event.target;
     if (id === "filter-student-search") {
+      page = 1;
       search = value;
       renderStudentRows();
     } else if (id === "filter-teacher-search") {
       teacherSearch = value;
       renderTeacherRows();
     } else if (id === "filter-account-search") {
+      page = 1;
       accountSearch = value;
       renderAccountRows();
     }
   });
 
+  content.addEventListener("click", ({ target }) => {
+    const button = target.closest("#directory-pagination button[data-page]");
+    if (!button) return;
+    const direction = Math.sign(Number(button.dataset.page) - page);
+    page = Number(button.dataset.page);
+    if (studentsView) renderStudentRows();
+    else renderAccountRows();
+    const controls = document.getElementById("directory-pagination");
+    (controls.querySelector(`button[data-page="${page + direction}"]:enabled`) || controls.querySelector("button:enabled"))?.focus();
+  });
+
   content.addEventListener("change", (event) => {
     const input = event.target;
     if (input.id === "filter-school" || input.id === "filter-class") {
+      page = 1;
       if (input.id === "filter-school") {
         school = input.value;
         grade = "";
@@ -753,6 +777,7 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
       render();
       document.getElementById(input.id).focus();
     } else if (input.id === "filter-account-role" || input.id === "filter-account-status") {
+      page = 1;
       if (input.id === "filter-account-role") accountRole = input.value;
       else accountState = input.value;
       render();

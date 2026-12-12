@@ -1,7 +1,5 @@
-import { CONSENT_ITEMS } from "../../constants/consent.js";
+import { getConsentItemsForUser } from "../../constants/consent.js";
 import { JAKARTA } from "../../constants/learning-rules.js";
-
-const itemLabels = new Map(CONSENT_ITEMS.map((item) => [item.id, item]));
 
 function formatDate(iso) {
   if (!iso) return "-";
@@ -56,7 +54,7 @@ export default function ConsentHistory({ user, consents = [], returnTo = "/" }) 
                   </div>
                   <ul className="consent-history-items">
                     {Object.entries(record.consent_items || {}).map(([id, accepted]) => {
-                      const info = itemLabels.get(id);
+                      const info = getConsentItemsForUser({ role: record.user_role || user?.role }).find((item) => item.id === id);
                       return (
                         <li key={id} className="consent-history-row">
                           <span>{info?.label || id}</span>

@@ -12,6 +12,7 @@ const SESSION_RETENTION_MS = 7 * 86_400_000;
 const SESSION_PRUNE_INTERVAL_MS = 60 * 60_000;
 // KEBIJAKAN: pencatatan hingga 15 menit setelah tenggat masih dihitung; selebihnya sesi dibuang.
 const FOCUS_COMPLETION_GRACE_MS = 15 * 60_000;
+const RESET_REQUEST_COOLDOWN_MS = 10 * 60_000;
 const ROLES = ["admin", "bk", "student"];
 const BARRIERS = APP_CONFIG.barriersList.map(({ id }) => id);
 const dayKey = new Intl.DateTimeFormat("sv-SE", { timeZone: JAKARTA });
@@ -320,13 +321,12 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
   }
 
   function latestConsentFor(records, userId) {
-    return (records || [])
-      .filter((entry) => entry.user_id === userId)
-      .sort((a, b) => String(b.accepted_at || "").localeCompare(String(a.accepted_at || "")))[0] || null;
+    return records.reduce((latest, entry) => entry.user_id === userId &&
+      (!latest || (entry.accepted_at || "") >= (latest.accepted_at || "")) ? entry : latest, null);
   }
 
-  function consentFields(latest) {
-    const valid = Boolean(latest && latest.consent_version === consentVersion);
+  function consentFields(latest, role) {
+    const valid = Boolean(latest?.consent_version === consentVersion && (!latest.user_role || latest.user_role === role));
     return {
       consent_version: latest?.consent_version ?? null,
       consent_accepted_at: valid ? latest.accepted_at : null,
@@ -393,7 +393,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
       if (prune) lastSessionPruneAt = time;
       const latest = latestConsentFor(Consents, actor.id);
       return {
-        actor: { ...publicAccount(actor), welcome_seen_at: session.welcomeSeenAt ?? null, ...consentFields(latest) },
+        actor: { ...publicAccount(actor), welcome_seen_at: session.welcomeSeenAt ?? null, ...consentFields(latest, actor.role) },
         session, emails, accounts: Akun, sessions: Sesi,
       };
     });
@@ -688,8 +688,10 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
         if ((role !== "student" && role !== "bk") || !IDENTIFIER.test(code)) return;
         const { Akun } = await store.read("Akun");
         const account = Akun.find((entry) => sameIdentifier(entry, role, code));
-        if (account?.passwordHash && account.enabled && !account.registrationPending) {
-          await store.write([["Akun", { ...account, resetRequestedAt: now() }]]);
+        const time = now();
+        if (account?.passwordHash && account.enabled && !account.registrationPending && !account.registrationRejected &&
+            (account.resetRequestedAt == null || time - account.resetRequestedAt >= RESET_REQUEST_COOLDOWN_MS)) {
+          await store.write([["Akun", { ...account, resetRequestedAt: time }]]);
         }
       });
     },
@@ -806,13 +808,13 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
         requireValue(account && session, "Akun atau sesi tidak ditemukan.", 404);
         const latest = latestConsentFor(Consents, account.id);
         if (session.welcomeSeenAt) {
-          return { ...publicAccount(account), welcome_seen_at: session.welcomeSeenAt, ...consentFields(latest) };
+          return { ...publicAccount(account), welcome_seen_at: session.welcomeSeenAt, ...consentFields(latest, account.role) };
         }
         const seenAt = new Date(now()).toISOString();
         const updatedAccount = { ...account, welcome_seen_at: seenAt };
         const updatedSession = { ...session, welcomeSeenAt: seenAt };
         await store.write([["Akun", updatedAccount], ["Sesi", updatedSession]]);
-        return { ...publicAccount(updatedAccount), welcome_seen_at: seenAt, ...consentFields(latest) };
+        return { ...publicAccount(updatedAccount), welcome_seen_at: seenAt, ...consentFields(latest, account.role) };
       });
     },
 
@@ -830,7 +832,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
         };
         await store.write([["Akun", updated]]);
         const latest = latestConsentFor(Consents, account.id);
-        return { ...publicAccount(updated), welcome_seen_at: access.session?.welcomeSeenAt ?? null, ...consentFields(latest) };
+        return { ...publicAccount(updated), welcome_seen_at: access.session?.welcomeSeenAt ?? null, ...consentFields(latest, account.role) };
       });
     },
 
@@ -840,8 +842,8 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
       const history = Consents
         .filter((entry) => entry.user_id === access.actor.id)
         .sort((a, b) => String(b.accepted_at || "").localeCompare(String(a.accepted_at || "")))
-        .map(({ user_id, consent_version, accepted_at, consent_items }) => ({
-          user_id, consent_version, accepted_at, consent_items: consent_items || {},
+        .map(({ user_id, user_role, consent_version, accepted_at, consent_items }) => ({
+          user_id, user_role, consent_version, accepted_at, consent_items: consent_items || {},
         }));
       return { current_version: consentVersion, consents: history };
     },
@@ -852,8 +854,13 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
         requireValue(input && typeof input === "object" && !Array.isArray(input), "Data persetujuan tidak valid.");
         requireValue(input.version === consentVersion, "Versi persetujuan telah diperbarui. Muat ulang halaman untuk meninjau teks terbaru.", 409);
         requireValue(input.items && typeof input.items === "object" && !Array.isArray(input.items), "Pilihan butir persetujuan tidak valid.");
+        const { Akun, Sesi } = await store.read("Akun", "Sesi");
         const time = now();
-        const visibleItems = getConsentItemsForUser(access.actor, time);
+        const account = Akun.find((entry) => entry.id === access.actor.id);
+        const session = Sesi.find((entry) => entry.id === access.session?.id && entry.accountId === account?.id);
+        requireValue(account?.role === access.actor.role && liveSession(session, time, idleTimeoutMs),
+          "Silakan masuk kembali sebelum menyimpan persetujuan.", 401);
+        const visibleItems = getConsentItemsForUser(account, time);
         const consentItems = {};
         for (const item of visibleItems) {
           const accepted = input.items[item.id] === true;
@@ -865,12 +872,13 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
         const record = {
           id: randomUUID(),
           user_id: access.actor.id,
+          user_role: access.actor.role,
           consent_version: consentVersion,
           accepted_at: new Date(time).toISOString(),
           consent_items: consentItems,
         };
         await store.write([["Consents", record]]);
-        return { ...access.actor, ...consentFields(record) };
+        return { ...access.actor, ...consentFields(record, access.actor.role) };
       });
     },
 
@@ -906,8 +914,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
         requireValue(account.enabled && !account.registrationRejected && account.schoolId,
           "Akses akun tidak tersedia. Hubungi Guru BK atau Admin.", 403, "AccessDisabled");
 
-        const { resetRequestedAt, ...current } = account;
-        const sessionId = await openSession(current, Sesi, { failedAttempts: 0, lockedUntil: 0 }, lockState?.lockedUntil);
+        const sessionId = await openSession(account, Sesi, { failedAttempts: 0, lockedUntil: 0 }, lockState?.lockedUntil);
         loginLocks.delete(lockKey);
         return sessionId;
       });
@@ -995,7 +1002,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
     saveAccount(access, input, id) {
       allow(access, "admin");
       return serialize(async () => {
-        const [{ Akun, Sesi, Sekolah }, emails] = await Promise.all([readFresh("Akun", "Sesi", "Sekolah"), store.emails()]);
+        const { Akun, Sesi, Sekolah } = await readFresh("Akun", "Sesi", "Sekolah");
         const previous = Akun.find((entry) => entry.id === id);
         requireValue(!id || previous, "Akun tidak ditemukan.", 404);
         requireValue(!previous?.registrationRejected || (input.approveRejected === true && input.enabled === true),
@@ -1008,7 +1015,9 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
         requireValue(previous || !email || email !== master, "Akun Admin dibuat melalui login Google.", 403);
         requireValue(!email || !Akun.some((entry) => entry.id !== id && entry.email === email), "Profil email sudah ada.", 409);
         const fullName = text(input.fullName ?? previous?.fullName, 120);
-        requireValue(previous || role !== "admin" || emails.has(email), "Tambahkan email di spreadsheet untuk peran ini.");
+        // KEBIJAKAN: pembuatan dan promosi Admin memerlukan izin email yang sudah tercatat.
+        requireValue(role !== "admin" || (await store.emails({ fresh: true })).has(email),
+          "Tambahkan email ke tab Email sebelum memberikan peran Admin.");
         requireValue(!registration || role === previous.role, "Peran pendaftaran tidak dapat diubah.");
         const schoolId = schoolRole(role) ? input.schoolId ?? previous?.schoolId : null;
         requireValue(schoolId === null || Sekolah.some((entry) => entry.id === schoolId), "Pilih sekolah yang valid.");
@@ -1034,8 +1043,6 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
           delete account.claimed;
           delete account.claimedClass;
         }
-        // Izin email saja belum memberi akses jika penyimpanan profil gagal.
-        if (role === "admin" && !emails.has(email) && !previous) await store.addEmail(email);
         const shouldRevoke = Boolean(id && (!enabled || !ROLES.includes(previous.role) || previous.role !== role || previous.schoolId !== schoolId));
         await store.write([["Akun", account], ...(shouldRevoke ? revoke(Sesi, id) : [])]);
       });

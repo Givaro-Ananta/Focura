@@ -113,3 +113,40 @@ test("Student workbook export handles missing NIS and sanitizes unsafe filename 
     delete globalThis.window;
   }
 });
+
+test("[F-12] Ekspor memberi awalan petik hanya pada input teks berisiko", () => {
+  const books = [];
+  globalThis.window = { XLSX: {
+    utils: {
+      book_new: () => ({}),
+      book_append_sheet: (book, rows, name) => { book[name] = rows; },
+      json_to_sheet: (rows) => rows,
+      aoa_to_sheet: (rows) => rows,
+    },
+    writeFile: (book) => { books.push(book); },
+  } };
+  try {
+    exportStudentWorkbook({ fullName: "=Nama", nis: "-123", kelas: "XI", email: "+alamat@example.test" }, {
+      tasks: [{ title: "=Tugas", priority: "Tinggi", createdAt: "\tTanggal" }],
+      focusSessions: [{ topic: "@Topik", durationMinutes: 5 }],
+      reflections: [{ learned: "\rCatatan", feeling: "Baik", improvement: "-Rencana" }],
+      selectedBarriers: [],
+    });
+    exportAdminRecapWorkbook([{
+      fullName: "=Nama", nis: "-123", school: "+Sekolah", kelas: "\tKelas", email: "@Alamat",
+      doneTasks: 1, tasks: 2, focusCount: 3, reflectionCount: 4, rplCount: 2,
+    }]);
+    assert.equal(books[0].Ringkasan_Siswa[1][1], "'=Nama");
+    assert.equal(books[0].Atur_Tugas[0].Tugas, "'=Tugas");
+    assert.equal(books[0].Atur_Tugas[0].Tanggal, "'\tTanggal");
+    assert.equal(books[0].Sesi_Fokus[0].Topik_Belajar, "'@Topik");
+    assert.equal(books[0].Sesi_Fokus[0].Durasi_Menit, 5);
+    assert.equal(books[0].Refleksi_Belajar[0].Materi_Dipelajari, "'\rCatatan");
+    assert.equal(books[0].Refleksi_Belajar[0].Perasaan_Saat_Belajar, "Baik");
+    assert.equal(books[0].Refleksi_Belajar[0].Rencana_Perbaikan, "'-Rencana");
+    assert.deepEqual(Object.values(books[1].Rekap_Layanan_BK[0]).slice(1, 6),
+      ["'-123", "'=Nama", "'+Sekolah", "'\tKelas", "'@Alamat"]);
+  } finally {
+    delete globalThis.window;
+  }
+});
