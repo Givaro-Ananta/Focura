@@ -6644,16 +6644,6 @@ th {
     :root:has(.profile-page.has-mobile-bottom-nav) {
       view-transition-name: student-palette;
     }
-
-    ::view-transition-new(student-palette) {
-      mask-image: none;
-      animation: focus-palette-fade 160ms ease-out both;
-    }
-
-    @keyframes focus-palette-fade {
-      from { opacity: 0; }
-      to { opacity: 1; }
-    }
   }
 
   /* Penyesuaian orientasi lanskap pada ponsel */
