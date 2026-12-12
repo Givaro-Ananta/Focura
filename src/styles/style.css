@@ -3346,7 +3346,7 @@ th {
   }
 
   .auth-wrapper :is(.auth-header, .auth-landscape-card, .auth-footer) {
-    width: min(100%, 560px);
+    width: min(100%, clamp(360px, calc(100dvh * 9 / 16), 450px));
     margin-inline: auto;
   }
 
@@ -5631,6 +5631,48 @@ th {
    PRESENTASI MOBILE NATIVE (< 768px) — DESKTOP (>= 768px) TETAP UTUH
    ========================================================================== */
 @media (max-width: 767px) {
+  :root {
+    --mobile-shell-width: min(100%, clamp(360px, calc(100dvh * 9 / 16), 450px));
+  }
+
+  #student-app-view,
+  #admin-app-view,
+  .profile-page {
+    width: var(--mobile-shell-width);
+    max-width: 100%;
+    margin-inline: auto;
+    background: var(--bg-page);
+  }
+
+  @media (min-width: 480px) {
+    #student-app-view,
+    #admin-app-view,
+    .profile-page {
+      box-shadow: -1px 0 0 var(--border), 1px 0 0 var(--border);
+    }
+
+    .mobile-bottom-nav {
+      border-inline: 1px solid var(--border);
+    }
+  }
+
+  .welcome-card,
+  .consent-card {
+    width: var(--mobile-shell-width);
+    margin-inline: auto;
+  }
+
+  .modal-box,
+  .workspace-dialog {
+    width: min(var(--mobile-shell-width), calc(100% - 24px));
+  }
+
+  .modal-preview {
+    height: auto;
+    aspect-ratio: 16 / 9;
+    max-height: calc(100dvh - 120px);
+  }
+
   #student-app-view {
     display: flex;
     flex-direction: column;
@@ -6020,8 +6062,40 @@ th {
 
   #student-app-view .book-shelf {
     grid-template-columns: minmax(0, 1fr);
-    gap: 20px;
+    gap: 16px;
     padding: 4px 0 12px;
+  }
+
+  #student-app-view .book-stage {
+    aspect-ratio: 16 / 9;
+    min-height: 0;
+  }
+
+  #student-app-view .book-cover-body {
+    padding: 14px 16px 12px 14px;
+  }
+
+  #student-app-view .book-title {
+    margin-top: 6px;
+    font-size: 0.96rem;
+    line-height: 1.3;
+    padding-bottom: 8px;
+  }
+
+  #student-app-view .book-mobile-desc {
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    overflow: hidden;
+    margin-top: 8px;
+    font-size: 0.78rem;
+    line-height: 1.4;
+    color: rgb(226 238 255 / 88%);
+  }
+
+  #student-app-view .book-cover-foot {
+    padding-top: 8px;
+    font-size: 0.78rem;
   }
 
   #student-app-view .focus-options {
@@ -6275,7 +6349,7 @@ th {
     gap: 8px;
     min-height: 40px;
     width: max-content;
-    max-width: calc(100% - 32px);
+    max-width: calc(var(--mobile-shell-width) - 32px);
     padding: 8px 16px;
     border: 1px solid #354259;
     border-radius: 999px;
@@ -6319,11 +6393,13 @@ th {
   /* Bottom navigation bar 5 slot dengan tombol tengah menonjol */
   .mobile-bottom-nav {
     position: fixed;
-    left: 0;
-    right: 0;
+    left: 50%;
+    transform: translateX(-50%);
     bottom: 0;
     z-index: 40;
     display: block;
+    width: var(--mobile-shell-width);
+    max-width: 100%;
     background: var(--bg-card);
     border-top: 1px solid var(--border);
     box-shadow: 0 -6px 24px rgb(20 33 58 / 6%);
@@ -6336,7 +6412,7 @@ th {
     align-items: end;
     list-style: none;
     height: 64px;
-    max-width: 560px;
+    max-width: 100%;
     margin: 0 auto;
     padding: 0 4px;
   }
@@ -6582,6 +6658,10 @@ th {
 
   /* Penyesuaian orientasi lanskap pada ponsel */
   @media (max-height: 480px) {
+    :root {
+      --mobile-shell-width: min(100%, 560px);
+    }
+
     .mobile-header {
       min-height: 50px;
       padding-block: 4px 6px;
