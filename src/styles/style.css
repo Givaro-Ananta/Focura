@@ -3597,7 +3597,7 @@ th {
 
 .journey-step {
   position: absolute;
-  top: calc(var(--step-index) * 112px);
+  top: calc(var(--step-index, 0) * 112px);
   height: 112px;
   display: flex;
   align-items: center;
@@ -3665,9 +3665,8 @@ th {
 }
 
 .journey-step.is-end .journey-node .ui-icon {
-  width: 19px;
-  height: 19px;
-  stroke-width: 2.2;
+  width: 20px;
+  height: 20px;
 }
 
 .journey-copy {
@@ -4032,6 +4031,7 @@ th {
   .book-mobile-desc {
     display: -webkit-box;
     -webkit-line-clamp: 3;
+    line-clamp: 3;
     -webkit-box-orient: vertical;
     overflow: hidden;
     margin-top: 12px;
@@ -4825,9 +4825,9 @@ th {
 .tour-popover.is-sheet {
   left: 12px;
   right: 12px;
-  bottom: max(12px, env(safe-area-inset-bottom));
+  bottom: max(12px, env(safe-area-inset-bottom, 0px));
   width: auto;
-  max-height: calc(100dvh - 24px - env(safe-area-inset-bottom));
+  max-height: calc(100dvh - 24px - env(safe-area-inset-bottom, 0px));
   overflow-y: auto;
 }
 
@@ -5376,7 +5376,7 @@ th {
    BANNER OFFLINE, HALAMAN PROFIL & TAMPILAN MOBILE NATIVE (< 768px)
    ========================================================================== */
 .tour-popover.is-sheet-top {
-  top: max(12px, env(safe-area-inset-top));
+  top: max(12px, env(safe-area-inset-top, 0px));
   bottom: auto;
 }
 
@@ -6085,6 +6085,7 @@ th {
   #student-app-view .book-mobile-desc {
     display: -webkit-box;
     -webkit-line-clamp: 2;
+    line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
     margin-top: 8px;
@@ -6295,7 +6296,6 @@ th {
       min-height: 0;
       overflow-y: auto;
       overscroll-behavior: contain;
-      -webkit-overflow-scrolling: touch;
       display: flex;
       flex-direction: column;
       gap: 6px;
