@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
 import { APP_CONFIG } from "../src/constants/config.js";
 import { CONSENT_VERSION, hasValidConsent } from "../src/constants/consent.js";
 import { getNextOnboardingStep, isTutorialPending, ONBOARDING_ROUTES } from "../src/constants/onboarding.js";
@@ -600,4 +601,105 @@ test("[B7] Satu sesi aktif per akun: tolak perangkat kedua, aman terhadap kreden
   assert.notEqual(d1.sid, d2.sid);
   assert.equal((await demoFx.service.context(d1.sid)).actor.id, demoFx.studentA.id);
   assert.equal((await demoFx.service.context(d2.sid)).actor.id, demoFx.studentA.id);
+});
+
+test("[F-05] Pruning sesi menghormati masa retensi dan dilakukan maksimal sekali per jam", async () => {
+  const { service, login, admin, studentA, tables, advanceTime, now } = createAuditFixture();
+  const day = 86_400_000;
+  tables.Sesi.push(
+    { id: "expired-old", expiresAt: now() - 8 * day },
+    { id: "revoked-old", revokedAt: now() - 8 * day, expiresAt: now() - 3 * day },
+    { id: "expired-recent", expiresAt: now() - day },
+  );
+  const { sid } = await login(admin);
+  assert.deepEqual(tables.Sesi.map(({ id }) => id), ["expired-recent", sid]);
+  tables.Sesi.push({ id: "added-later", expiresAt: now() - 8 * day });
+  const { sid: studentSid } = await login(studentA);
+  assert.ok(tables.Sesi.some(({ id }) => id === "added-later"));
+  advanceTime(60 * 60_000);
+  await assert.rejects(service.context(studentSid), { status: 401 });
+  await login(studentA);
+  assert.equal(tables.Sesi.some(({ id }) => id === "added-later"), false);
+});
+
+test("[F-05] Registrasi bersamaan dalam satu instance menyimpan tepat satu NIS", async () => {
+  const { service, tables, store } = createAuditFixture({ ioDelayMs: 5 });
+  let freshReads = 0;
+  store.readFresh = (...names) => {
+    freshReads++;
+    return store.read(...names);
+  };
+  const input = { role: "student", identifier: "2026999", fullName: "Siswa Uji", schoolId: "school-a", password: PASSWORD };
+  const results = await Promise.allSettled([service.register(input), service.register(input)]);
+  assert.equal(results.filter(({ status }) => status === "fulfilled").length, 1);
+  assert.equal(results.find(({ status }) => status === "rejected").reason.status, 409);
+  assert.equal(tables.Akun.filter(({ nis }) => nis === input.identifier).length, 1);
+  assert.equal(freshReads, 2);
+});
+
+test("[F-09] Kelas yatim, klaim akun, pendaftaran ditolak, dan validasi siswa serta nama kelas", async () => {
+  const { service, login, bkA, admin, studentA, studentA2, tables } = createAuditFixture();
+  tables.Akun.find(({ id }) => id === studentA.id).classId = "orphan";
+  tables.Akun.push(
+    { id: "rejected", role: "student", schoolId: "school-a", registrationRejected: true },
+    { id: "precreated", role: "student", schoolId: "school-a", nis: "pre-001", enabled: true },
+  );
+  const { ctx: bk } = await login(bkA);
+  const { ctx: central } = await login(admin);
+  assert.equal((await service.bkSummary(bk)).totals.students, 3);
+  const orphan = (await service.bkStudents(bk)).students.find(({ id }) => id === studentA.id);
+  assert.equal(orphan.classId, null);
+  assert.equal(orphan.kelas, "Belum Memiliki Kelas");
+  await service.register({
+    role: "student", identifier: "pre-001", fullName: "Siswa Pra-buat",
+    schoolId: "school-a", classId: "class-a1", password: PASSWORD,
+  });
+  assert.equal(tables.Akun.find(({ id }) => id === "precreated").classId, "class-a1");
+  for (const id of ["rejected", "precreated", studentA2.id]) {
+    if (id === studentA2.id) tables.Akun.find((entry) => entry.id === id).enabled = false;
+    await assert.rejects(service.setClass(central, id, { classId: null }), { status: 409 });
+    await assert.rejects(service.updateStudent(bk, id, { classId: null }), { status: 409 });
+  }
+  await assert.rejects(service.createClass(central, "school-a", { name: " X  IPA 1 " }), { status: 409 });
+  await service.createClass(central, "school-a", { name: " XI   IPA 1 " });
+  assert.ok(tables.Kelas.some(({ name }) => name === "XI IPA 1"));
+  await service.updateStudent(bk, studentA.id, { nis: null });
+  assert.equal(tables.Akun.find(({ id }) => id === studentA.id).nis, null);
+});
+
+test("[F-10] Timer terlambat tidak dihitung, retry idempoten, dan impor Selesai masuk grafik", async () => {
+  const { service, login, studentA, tables, advanceTime } = createAuditFixture();
+  const { ctx } = await login(studentA);
+  const start = { action: "startFocus", requestId: randomUUID(), durationMinutes: 1 };
+  const { timer } = await service.updateLearning(ctx, start);
+  advanceTime(16 * 60_000 + 1);
+  const record = { action: "recordFocus", id: timer.id, version: timer.version };
+  for (let i = 0; i < 2; i++) {
+    const result = await service.updateLearning(ctx, record);
+    assert.equal(result.focusExpired, true);
+    assert.equal(result.timer, null);
+    assert.equal(result.focusSessions.length, 0);
+  }
+  assert.equal(tables.Belajar.find(({ id }) => id === timer.id).kind, "focusDiscarded");
+  const imported = await service.updateLearning(ctx, {
+    action: "importTasks", tasks: [{ title: "Tugas uji", priority: "Tinggi", completed: true }],
+  });
+  assert.equal(imported.activity.at(-1).doneTasks, 1);
+  assert.equal(Object.hasOwn(imported, "weeklyMinutes"), false);
+});
+
+test("[Kontrol audit] Guru BK hanya menerima data pendampingan siswa sekolahnya", async () => {
+  const { service, login, bkA, studentA, studentB } = createAuditFixture();
+  const { ctx: student } = await login(studentA);
+  const { ctx: other } = await login(studentB);
+  const { ctx: bk } = await login(bkA);
+  const { tasks } = await service.updateLearning(other, { action: "addTask", title: "Tugas privat", priority: "Tinggi" });
+  await service.updateLearning(student, { action: "saveReflection", learned: "Catatan privat", feeling: "Tenang", improvement: "Fokus" });
+  await assert.rejects(service.updateLearning(student, { action: "deleteTask", id: tasks[0].id }), { status: 404 });
+  await assert.rejects(service.bkStudents(student), { status: 403 });
+  assert.throws(() => service.setClass(student, studentA.id, { classId: "class-a1" }), { status: 403 });
+  await assert.rejects(service.bkStudents(bk, "school-b"), { status: 403 });
+  await assert.rejects(service.updateStudent(bk, studentB.id, { classId: "class-b1" }), { status: 404 });
+  await assert.rejects(service.resetPassword(bk, studentB.id), { status: 403 });
+  assert.doesNotMatch(JSON.stringify(await service.bkStudents(bk)), /passwordHash|Catatan privat|Tugas privat/);
 });

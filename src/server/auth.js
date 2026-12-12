@@ -98,6 +98,7 @@ const authOptions = {
       } catch (error) {
         if (isAppError(error)) {
           if (error.code === "SessionActive") return `${errorPath}?error=SessionActive`;
+          if (error.code === "SheetsQuotaExceeded") return `${errorPath}?error=SheetsQuotaExceeded`;
           if (error.code === "PasswordLoginOnly") return "/?error=PasswordLoginOnly";
           return error.message.includes("belum lengkap") ? "/?error=AccessIncomplete" : false;
         }

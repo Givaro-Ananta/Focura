@@ -12,10 +12,15 @@ export function loadStudentModules() {
   return api(`${studentEndpoint}/modules`);
 }
 
-export async function loadStudentData() {
-  const result = await api(`${studentEndpoint}/learning`);
-  data = result.data;
-  return result.kelas;
+export function loadStudentData() {
+  const endpoint = studentEndpoint;
+  const result = write.then(async () => {
+    const response = await api(`${endpoint}/learning`);
+    data = response.data;
+    return response.kelas;
+  });
+  write = result.catch(() => {});
+  return result;
 }
 
 export function getStudentData() {

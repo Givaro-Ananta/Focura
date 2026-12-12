@@ -55,7 +55,13 @@ Jalankan `npm run setup:sheets` sekali untuk menyiapkan tab operasional. Setelah
 - Batas login berlaku per alamat IP dan penguncian sementara berlaku per kombinasi NIS/NIP dan IP. Pendaftaran serta permintaan lupa password juga dibatasi per IP. Gunakan `npm run dev` atau `npm start` agar handler menerima alamat koneksi Node.js.
 - Untuk akun Admin Central, tambahkan email ke tab `Email` lalu buat profil dari menu **Akun**. Jika penyimpanan akun terhenti setelah email ditambahkan, muat ulang menu **Akun** dan lanjutkan dari **Buat profil** atau **Tinjau pendaftaran**.
 
-Spreadsheet operasional dikelola aplikasi. Untuk tahap awal, jalankan satu proses Next.js agar perubahan yang bergantung pada data dari Sheets diproses secara berurutan. Deployment dengan beberapa proses memerlukan koordinasi penulisan bersama. Focura memeriksa daftar email, izin akun, dan sesi saat data terlindungi diminta.
+### Batasan Google Sheets
+
+- Jalankan hanya satu instance Next.js, termasuk saat deployment. Antrean tulis mencegah dua login aktif dan memeriksa ulang keunikan NIS/NIP/email serta nama kelas di instance itu. Deployment serverless multi-instance dan perubahan manual bersamaan dapat melewati jaminan ini.
+- Perkirakan skala puluhan hingga beberapa ratus siswa, bergantung pada seberapa sering mereka mengakses aplikasi secara bersamaan. Sheets mengizinkan 60 operasi baca dan 60 operasi tulis per menit per pengguna per proyek, serta 300 masing-masing per menit per proyek. Focura memakai cache baca 3 detik, mengirim perubahan beberapa tab dalam satu batch, dan mencoba ulang kegagalan sementara. [Kuota Google Sheets API](https://developers.google.com/workspace/sheets/api/limits)
+- Batasi akses kedua spreadsheet ke pemilik yang ditunjuk dan service account. Setel akses umum ke **Dibatasi** dan hindari membagikan tautan ke publik.
+- Buat salinan privat kedua spreadsheet sesuai jadwal sekolah dan sebelum perubahan operasional. Catat tanggal serta akses salinan, lalu periksa berkala bahwa tab dan data dapat dipulihkan dari backup.
+- Sesi yang sudah kedaluwarsa atau dicabut lebih dari tujuh hari dibersihkan saat login atau saat sesi valid diperiksa. Focura menggunakan kembali baris sesi yang dikosongkan.
 
 ### Pembaruan spreadsheet operasional
 
@@ -79,7 +85,7 @@ Berikan izin Google Drive langsung ke siswa atau kelompok yang dituju. Focura me
 ### Aturan aktivitas dan API
 
 - Ketercapaian RPL memakai empat indikator yang sama pada ruang siswa dan rekap Guru BK. Indikatornya adalah pemilihan hambatan, penyusunan tugas, sesi fokus selesai, dan pencatatan refleksi. Target RPL tercapai pada minimal tiga indikator.
-- Timer mendukung 10, 25, 50, dan 1–180 menit untuk durasi kustom. Server menyimpan tenggat serta waktu sisa saat dijeda. Timer dapat dilanjutkan setelah muat ulang. Setelah durasi terpenuhi, siswa bisa menyelesaikan sesi atau membiarkan Focura mencatatnya otomatis. Riwayat tanggal memakai WIB (`Asia/Jakarta`).
+- Timer mendukung 10, 25, 50, dan 1–180 menit untuk durasi kustom. Server menyimpan tenggat serta waktu sisa saat dijeda. Timer dapat dilanjutkan setelah muat ulang. Focura mencatat sesi hingga 15 menit setelah tenggat, termasuk saat koneksi kembali tersedia dalam jangka tersebut. Riwayat tanggal memakai WIB (`Asia/Jakarta`).
 - `GET /api/bk/summary` menyediakan rekap agregat sekolah. `POST /api/bk/survey` menerima `rows` dan opsi `preview: true`.
 - `GET/POST /api/bk/modules` menampilkan atau menambah modul. `PATCH/DELETE /api/bk/modules/:id` mengubah atau menyembunyikannya di sekolah penugasan. `GET /api/me/modules` menyediakan daftar untuk sekolah siswa.
 - `GET /api/me/learning` tetap menyediakan catatan pemilik akun. `POST /api/me/learning` menangani perubahan tugas, refleksi, dan hambatan, serta aksi timer `startFocus`, `pauseFocus`, `resumeFocus`, `resetFocus`, dan `recordFocus`. Penulisan tetap memerlukan sesi berperan sesuai dan origin aplikasi.

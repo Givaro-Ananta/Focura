@@ -1,9 +1,10 @@
 import { JWT } from "google-auth-library";
-import { emailAddress } from "./focura.js";
+import { setTimeout } from "node:timers/promises";
+import { AppError, emailAddress } from "./focura.js";
 
 export const TABLES = ["Akun", "Sekolah", "Kelas", "Sesi", "Belajar", "Modul", "Angket", "Consents"];
 let client;
-let sheetIds;
+const READ_TTL_MS = 3000;
 
 function connection() {
   const { GOOGLE_SERVICE_ACCOUNT_EMAIL: email, GOOGLE_SERVICE_ACCOUNT_PRIVATE_KEY: key,
@@ -17,7 +18,7 @@ function connection() {
 
 async function request(id, path, payload) {
   const url = `https://sheets.googleapis.com/v4/spreadsheets/${encodeURIComponent(id)}${path}`;
-  const { data } = await client.request({ url, method: payload ? "POST" : "GET", data: payload });
+  const { data } = await client.request({ url, method: payload ? "POST" : "GET", data: payload, retry: false });
   return data;
 }
 
@@ -26,62 +27,162 @@ async function tabs(id) {
   return Object.fromEntries(result.sheets.map(({ properties }) => [properties.title, properties.sheetId]));
 }
 
-async function allowlistValues(id) {
-  const { values = [] } = await request(id, "/values/Email%21A2%3AA");
-  return values;
+function parseTable(tab, values) {
+  const occupied = new Set();
+  const records = [];
+  for (const [index, [id, json]] of values.entries()) {
+    if (!id && !json) continue;
+    const row = index + 1;
+    occupied.add(row);
+    try {
+      const fields = JSON.parse(json);
+      if (!id || !fields || typeof fields !== "object" || Array.isArray(fields)) throw new TypeError();
+      records.push({ ...fields, id, row });
+    } catch {
+      console.warn("Baris Google Sheets dilewati.", { tab, row: row + 1 });
+    }
+  }
+  return { records, occupied };
 }
 
-export const sheets = {
-  async emails() {
-    const { allowlist } = connection();
-    const values = await allowlistValues(allowlist);
-    return new Set(values.map(([value]) => emailAddress(value)).filter((email) => /^[^\s@]+@[^\s@]+$/.test(email)));
-  },
+export function createSheetsStore({ connect = connection, send = request, now = Date.now, delay = setTimeout } = {}) {
+  const cache = new Map();
+  let sheetProperties;
 
-  async addEmail(email) {
-    const { allowlist } = connection();
-    await request(allowlist, "/values/Email%21A%3AA:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS", { values: [[email]] });
-  },
-
-  async removeEmail(email) {
-    const { allowlist } = connection();
-    const values = await allowlistValues(allowlist);
-    const ranges = values.flatMap(([value], i) => emailAddress(value) === email ? [`Email!A${i + 2}`] : []);
-    if (ranges.length) await request(allowlist, "/values:batchClear", { ranges });
-  },
-
-  async read(...tables) {
-    const { data } = connection();
-    const query = new URLSearchParams({ valueRenderOption: "UNFORMATTED_VALUE" });
-    for (const table of tables) query.append("ranges", `${table}!A2:B`);
-    const { valueRanges } = await request(data, `/values:batchGet?${query}`);
-    return Object.fromEntries(tables.map((table, index) => [table, (valueRanges[index].values || [])
-      .flatMap(([id, json], row) => id ? [{ ...JSON.parse(json), id, row: row + 1 }] : [])]));
-  },
-
-  async write(changes) {
-    if (!changes.length) return;
-    const { data } = connection();
-    sheetIds ??= tabs(data).catch((error) => { sheetIds = undefined; throw error; });
-    const ids = await sheetIds;
-    const requests = changes.map(([table, { id, row, ...fields }, operation]) => {
-      const sheetId = ids[table];
-      if (operation === "delete") {
-        if (!Number.isInteger(row) || row < 1) throw new Error("Baris data tidak valid.");
-        return { updateCells: {
-          range: { sheetId, startRowIndex: row, endRowIndex: row + 1, startColumnIndex: 0, endColumnIndex: 2 },
-          rows: [],
-          fields: "userEnteredValue",
-        } };
+  async function retry(id, path, payload, retryServerError = true) {
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await send(id, path, payload);
+      } catch (error) {
+        const status = Number(error.response?.status ?? error.code);
+        if (attempt < 2 && (status === 429 || (retryServerError && status >= 500 && status < 600))) {
+          await delay(1000 * 2 ** attempt + Math.floor(Math.random() * 250));
+          continue;
+        }
+        if (status === 429) throw new AppError(503, "Kuota Google Sheets sedang habis. Coba lagi dalam beberapa saat.", "SheetsQuotaExceeded");
+        throw error;
       }
-      const values = [id, JSON.stringify(fields)].map((stringValue) => ({ userEnteredValue: { stringValue } }));
-      return row === undefined
-        ? { appendCells: { sheetId, rows: [{ values }], fields: "userEnteredValue" } }
-        : { updateCells: { start: { sheetId, rowIndex: row, columnIndex: 0 }, rows: [{ values }], fields: "userEnteredValue" } };
+    }
+  }
+
+  function remember(key, promise) {
+    const entry = { promise, expiresAt: now() + READ_TTL_MS };
+    cache.set(key, entry);
+    promise.catch(() => {
+      if (cache.get(key) === entry) cache.delete(key);
     });
-    await request(data, ":batchUpdate", { requests });
-  },
-};
+    return promise;
+  }
+
+  function cached(key) {
+    const entry = cache.get(key);
+    return entry?.expiresAt > now() ? entry.promise : null;
+  }
+
+  async function snapshots(tables) {
+    const { data } = connect();
+    const missing = tables.filter((table) => !cached(table));
+    if (missing.length) {
+      const query = new URLSearchParams({ valueRenderOption: "UNFORMATTED_VALUE" });
+      for (const table of missing) query.append("ranges", `${table}!A2:B`);
+      const batch = retry(data, `/values:batchGet?${query}`);
+      missing.forEach((table, index) => {
+        remember(table, batch.then(({ valueRanges }) => parseTable(table, valueRanges[index].values || [])));
+      });
+    }
+    return Object.fromEntries(await Promise.all(tables.map(async (table) => [table, await cache.get(table).promise])));
+  }
+
+  async function read(...tables) {
+    const byTable = await snapshots(tables);
+    return Object.fromEntries(tables.map((table) => [table, structuredClone(byTable[table].records)]));
+  }
+
+  async function writeRequest(id, path, payload, retryServerError) {
+    cache.clear();
+    try {
+      return await retry(id, path, payload, retryServerError);
+    } finally {
+      cache.clear();
+    }
+  }
+
+  async function allowlistValues() {
+    const { allowlist } = connect();
+    return cached("Email") ?? remember("Email", retry(allowlist, "/values/Email%21A2%3AA").then(({ values = [] }) => values));
+  }
+
+  return {
+    async emails() {
+      const values = await allowlistValues();
+      return new Set(values.map(([value]) => emailAddress(value)).filter((email) => /^[^\s@]+@[^\s@]+$/.test(email)));
+    },
+
+    async addEmail(email) {
+      const { allowlist } = connect();
+      await writeRequest(allowlist, "/values/Email%21A%3AA:append?valueInputOption=RAW&insertDataOption=INSERT_ROWS", { values: [[email]] }, false);
+    },
+
+    async removeEmail(email) {
+      const { allowlist } = connect();
+      cache.delete("Email");
+      const values = await allowlistValues();
+      const ranges = values.flatMap(([value], i) => emailAddress(value) === email ? [`Email!A${i + 2}`] : []);
+      if (ranges.length) await writeRequest(allowlist, "/values:batchClear", { ranges });
+    },
+
+    read,
+
+    readFresh(...tables) {
+      for (const table of tables) cache.delete(table);
+      return read(...tables);
+    },
+
+    async write(changes) {
+      if (!changes.length) return;
+      const { data } = connect();
+      sheetProperties ??= retry(data, "?fields=sheets.properties(sheetId,title,gridProperties(rowCount))")
+        .then(({ sheets }) => Object.fromEntries(sheets.map(({ properties }) => [properties.title, properties])))
+        .catch((error) => { sheetProperties = undefined; throw error; });
+      const inserts = [...new Set(changes.filter(([, record, op]) => record.row === undefined && op !== "delete").map(([table]) => table))];
+      const [properties, byTable] = await Promise.all([sheetProperties, inserts.length ? snapshots(inserts) : {}]);
+      const nextRows = Object.fromEntries(inserts.map((table) => [table, 1]));
+      const expanded = new Map();
+
+      // Menulis ke baris tetap membuat pengulangan batch aman dan menggunakan kembali baris yang sudah dikosongkan.
+      const requests = changes.map(([table, { id, row, ...fields }, operation]) => {
+        const { sheetId, gridProperties } = properties[table];
+        if (operation === "delete") {
+          if (!Number.isInteger(row) || row < 1) throw new Error("Baris data tidak valid.");
+          return { updateCells: {
+            range: { sheetId, startRowIndex: row, endRowIndex: row + 1, startColumnIndex: 0, endColumnIndex: 2 },
+            rows: [], fields: "userEnteredValue",
+          } };
+        }
+        if (row === undefined) {
+          row = nextRows[table];
+          while (byTable[table].occupied.has(row)) row++;
+          nextRows[table] = row + 1;
+        }
+        if (row >= gridProperties.rowCount) expanded.set(table, row + 1);
+        const values = [id, JSON.stringify(fields)].map((stringValue) => ({ userEnteredValue: { stringValue } }));
+        return { updateCells: { start: { sheetId, rowIndex: row, columnIndex: 0 }, rows: [{ values }], fields: "userEnteredValue" } };
+      });
+      const resize = [...expanded].map(([table, rowCount]) => ({ updateSheetProperties: {
+        properties: { sheetId: properties[table].sheetId, gridProperties: { rowCount } }, fields: "gridProperties.rowCount",
+      } }));
+      try {
+        await writeRequest(data, ":batchUpdate", { requests: [...resize, ...requests] });
+        for (const [table, rowCount] of expanded) properties[table].gridProperties.rowCount = rowCount;
+      } catch (error) {
+        if (expanded.size) sheetProperties = undefined;
+        throw error;
+      }
+    },
+  };
+}
+
+export const sheets = createSheetsStore();
 
 export async function setupSheets() {
   const { data } = connection();

@@ -233,18 +233,33 @@ function renderStudentDashboard(user, preview) {
   previousRplCount = 0;
 
   document.getElementById("student-greeting").textContent = preview ? "Pratinjau Ruang Siswa" : `Halo, ${user.fullName}!`;
-  const metaEl = document.getElementById("student-meta");
-  if (preview) {
-    metaEl.textContent = "Aktivitas di halaman ini disimpan sebagai data uji milik Admin.";
-  } else {
-    metaEl.innerHTML = `<span class="meta-inline"><span>NIS ${escapeHtml(user.nis || "-")}</span><span>${escapeHtml(user.kelas)}</span></span>`;
-  }
   document.getElementById("student-preview-exit").hidden = !preview;
   const accountLabel = user.role === "student"
     ? (user.nis ? `NIS ${escapeHtml(user.nis)}` : "NIS belum diisi")
     : escapeHtml(user.email || "Admin");
-  document.getElementById("student-account-info").innerHTML =
-    `<span class="meta-inline"><span>${accountLabel}</span><span>${escapeHtml(user.kelas)}</span><span>Ruang pribadi aktif</span></span>`;
+  function renderClass() {
+    const metaEl = document.getElementById("student-meta");
+    if (preview) {
+      metaEl.textContent = "Aktivitas di halaman ini disimpan sebagai data uji milik Admin.";
+    } else {
+      metaEl.innerHTML = `<span class="meta-inline"><span>NIS ${escapeHtml(user.nis || "-")}</span><span>${escapeHtml(user.kelas)}</span></span>`;
+    }
+    document.getElementById("student-account-info").innerHTML =
+      `<span class="meta-inline"><span>${accountLabel}</span><span>${escapeHtml(user.kelas)}</span><span>Ruang pribadi aktif</span></span>`;
+  }
+  renderClass();
+  if (!preview) {
+    document.addEventListener("visibilitychange", async () => {
+      if (document.hidden || navigator.onLine === false) return;
+      try {
+        user.kelas = await loadStudentData();
+        if (signal.aborted) return;
+        renderClass();
+        refreshStudentPanels();
+        focusTimerControl?.sync();
+      } catch {}
+    }, { signal });
+  }
 
   // Navigasi Menu Siswa (sumber bersama desktop & mobile)
   const studentNav = document.getElementById("student-nav");

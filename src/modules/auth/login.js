@@ -18,6 +18,7 @@ const LOGIN_ERRORS = {
   RegistrationRejected: "Pendaftaran sebelumnya ditolak. Hubungi Admin untuk meninjau kembali akunmu.",
   SessionExpired: "Sesi telah berakhir. Masuk kembali untuk melanjutkan.",
   ServiceUnavailable: "Layanan akun sementara tidak tersedia. Silakan coba lagi.",
+  SheetsQuotaExceeded: "Kuota Google Sheets sedang habis. Coba lagi dalam beberapa saat.",
   OAuthSignin: "Tidak dapat terhubung ke layanan masuk Google. Periksa koneksi internet lalu coba lagi.",
   OAuthCallback: "Proses masuk Google dibatalkan atau gagal diverifikasi. Silakan coba lagi.",
   Callback: "Proses autentikasi tidak selesai. Silakan coba masuk kembali.",

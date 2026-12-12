@@ -8,6 +8,10 @@ export const SESSION_AGE = 8 * 60 * 60;
 // KEBIJAKAN: batas idle default 30 menit tanpa aktivitas; pertimbangkan 10–15 menit bila komputer lab sekolah dipakai bergantian.
 export const SESSION_IDLE_MS = 30 * 60_000;
 const LAST_SEEN_THROTTLE_MS = 5 * 60_000;
+const SESSION_RETENTION_MS = 7 * 86_400_000;
+const SESSION_PRUNE_INTERVAL_MS = 60 * 60_000;
+// KEBIJAKAN: pencatatan hingga 15 menit setelah tenggat masih dihitung; selebihnya sesi dibuang.
+const FOCUS_COMPLETION_GRACE_MS = 15 * 60_000;
 const ROLES = ["admin", "bk", "student"];
 const BARRIERS = APP_CONFIG.barriersList.map(({ id }) => id);
 const dayKey = new Intl.DateTimeFormat("sv-SE", { timeZone: JAKARTA });
@@ -82,7 +86,9 @@ function text(value, limit, required = true) {
 }
 
 function newClassRecord(classes, schoolId, name) {
-  requireValue(!classes.some((entry) => entry.schoolId === schoolId && entry.name.toLowerCase() === name.toLowerCase()), "Nama kelas sudah digunakan.", 409);
+  name = name.trim().replace(/\s+/g, " ");
+  requireValue(!classes.some((entry) => entry.schoolId === schoolId &&
+    entry.name.trim().replace(/\s+/g, " ").toLowerCase() === name.toLowerCase()), "Nama kelas sudah digunakan.", 409);
   return { id: randomUUID(), name, schoolId };
 }
 
@@ -162,15 +168,11 @@ function learningData(records, time) {
       day.active = true;
     }
   }
-  const weeklyMinutes = {};
   const focusSessions = focus.map(({ id, durationMinutes, topic, createdAt }) => ({
     id, durationMinutes, topic,
     completedAt: new Date(createdAt).toLocaleString("id-ID", { timeZone: JAKARTA }),
     day: new Date(createdAt).toLocaleDateString("id-ID", { weekday: "short", timeZone: JAKARTA }),
   }));
-  for (const session of focusSessions) {
-    weeklyMinutes[session.day] = (weeklyMinutes[session.day] || 0) + session.durationMinutes;
-  }
   for (const session of focus) {
     const day = days.get(dayKey.format(Date.parse(session.createdAt)));
     if (day) {
@@ -188,7 +190,6 @@ function learningData(records, time) {
       id, learned, feeling, improvement, date: new Date(createdAt).toLocaleString("id-ID", { timeZone: JAKARTA }),
     })),
     selectedBarriers: records.find((record) => record.kind === "barriers")?.selectedBarriers || [],
-    weeklyMinutes,
     activity,
     timer: timer ? {
       id: timer.id, topic: timer.topic, taskId: timer.taskId, durationMinutes: timer.durationMinutes,
@@ -274,7 +275,8 @@ function updateTimer(input, own, time, create, owner) {
   }
   const record = own.find((entry) => entry.id === input.id);
   const doneKind = input.action === "recordFocus" ? "focus" : input.action === "resetFocus" ? "focusDiscarded" : null;
-  if (doneKind && record?.kind === doneKind) return [];
+  if ((doneKind && record?.kind === doneKind) ||
+      (input.action === "recordFocus" && record?.kind === "focusDiscarded" && record.discardedAsLate)) return [];
   requireValue(record?.kind === "focusTimer", "Latihan fokus tidak ditemukan.", 404);
   requireValue(record.version === input.version, "Latihan fokus sudah berubah. Muat ulang untuk melanjutkan.", 409);
   const { deadline, remainingMs, version, ...fields } = record;
@@ -289,14 +291,19 @@ function updateTimer(input, own, time, create, owner) {
       return [{ ...fields, kind: doneKind }];
     case "recordFocus":
       requireValue(deadline && time >= deadline, "Selesaikan durasi latihan sebelum mencatat sesi.", 409);
+      if (time - deadline > FOCUS_COMPLETION_GRACE_MS) {
+        return [{ ...fields, kind: "focusDiscarded", discardedAsLate: true }];
+      }
       return [{ ...fields, kind: doneKind, createdAt: new Date(deadline).toISOString() }];
   }
 }
 
 export function createFocura(store, { masterEmail = "", now = Date.now, demo = false, consentVersion = CONSENT_VERSION, idleTimeoutMs = SESSION_IDLE_MS } = {}) {
   let pendingWrite = Promise.resolve();
+  let lastSessionPruneAt = -Infinity;
   const master = emailAddress(masterEmail);
   const loginLocks = new Map();
+  const readFresh = (...tables) => store.readFresh ? store.readFresh(...tables) : store.read(...tables);
 
   function lockKeyFor(role, code, clientIp = "direct") {
     return `${role}:${String(code || "").toLowerCase()}:${clientIp || "direct"}`;
@@ -338,6 +345,14 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
     return result;
   }
 
+  function sessionPruneChanges(sessions, time) {
+    if (time - lastSessionPruneAt < SESSION_PRUNE_INTERVAL_MS) return null;
+    const cutoff = time - SESSION_RETENTION_MS;
+    return sessions
+      .filter((session) => session.expiresAt < cutoff || (session.revokedAt && session.revokedAt < cutoff))
+      .map((session) => ["Sesi", session, "delete"]);
+  }
+
   async function loginAccount(profile) {
     const email = googleEmail(profile);
     const [allowed, { Akun }] = await Promise.all([store.emails(), store.read("Akun")]);
@@ -367,11 +382,15 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
       const actor = session && Akun.find((account) => account.id === session.accountId);
       requireValue(actor?.enabled && ROLES.includes(actor.role) && !actor.registrationPending && !actor.registrationRejected && (!schoolRole(actor.role) || actor.schoolId) &&
         (actor.role !== "admin" || emails.has(actor.email)) && liveSession(session, time, idleTimeoutMs), "Sesi sudah berakhir atau akses akun dinonaktifkan.", 401);
+      const prune = sessionPruneChanges(Sesi, time);
+      const changes = [...(prune ?? [])];
       const lastActivity = session.lastSeenAt ?? session.startedAt ?? 0;
       if (time - lastActivity >= LAST_SEEN_THROTTLE_MS) {
         session.lastSeenAt = time;
-        await store.write([["Sesi", session]]);
+        changes.push(["Sesi", session]);
       }
+      if (changes.length) await store.write(changes);
+      if (prune) lastSessionPruneAt = time;
       const latest = latestConsentFor(Consents, actor.id);
       return {
         actor: { ...publicAccount(actor), welcome_seen_at: session.welcomeSeenAt ?? null, ...consentFields(latest) },
@@ -432,7 +451,9 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
       expiresAt: time + SESSION_AGE * 1000, welcomeSeenAt: null,
     };
     const idleRevokes = demo ? [] : idleSessionRevokes(sessions, account.id, time);
-    await store.write([["Akun", { ...account, ...updates, lastLoginAt: time }], ...idleRevokes, ["Sesi", session]]);
+    const prune = sessionPruneChanges(sessions, time);
+    await store.write([["Akun", { ...account, ...updates, lastLoginAt: time }], ...idleRevokes, ...(prune ?? []), ["Sesi", session]]);
+    if (prune) lastSessionPruneAt = time;
     return session.id;
   }
 
@@ -456,11 +477,15 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
       (!scope || entry.schoolId === scope) && (entry.role === "student" || (central && entry.role === "bk")));
     const names = new Map(Sekolah.map(({ id, name }) => [id, name]));
     const classesList = Kelas.filter((entry) => !scope || entry.schoolId === scope).map(({ id, name, schoolId }) => ({ id, name, schoolId }));
-    const classes = new Map(classesList.map(({ id, name }) => [id, name]));
+    const classes = new Map(classesList.map((entry) => [entry.id, entry]));
+    const studentClass = (entry) => {
+      const grade = classes.get(entry.classId);
+      return grade?.schoolId === entry.schoolId ? grade : null;
+    };
     const isActive = (entry) => entry.enabled && active.has(entry.id);
     const pendingFor = (role) => accounts.filter((entry) => entry.registrationPending && entry.role === role &&
       (!scope || entry.schoolId === scope)).map((entry) => ({ ...publicAccount(entry), school: names.get(entry.schoolId),
-      kelas: classes.get(entry.classId) || "Belum Memiliki Kelas" }));
+      kelas: studentClass(entry)?.name || "Belum Memiliki Kelas" }));
     const schoolsList = schools.map(({ id, name }) => ({ id, name }));
     function statistics() {
       return schoolsList.map(({ id, name }) => {
@@ -479,9 +504,11 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
     const rows = members.filter((entry) => entry.role === "student" ? includeStudents : includeTeachers).map((entry) => {
       const { id, fullName, email, schoolId, classId, nis, nip, lastLoginAt, resetRequestedAt } = entry;
       const profile = { ...(central ? publicAccount(entry) : { id, fullName, email, schoolId, classId, nis, nip, lastLoginAt, resetRequestedAt, role: entry.role }),
-        school: names.get(schoolId), kelas: classes.get(classId) || "Belum Memiliki Kelas", active: isActive(entry) };
+        school: names.get(schoolId), active: isActive(entry) };
       if (entry.role !== "student") return profile;
-      return { ...profile, ...studySummary(learningByOwner.get(entry.id) || []) };
+      const grade = studentClass(entry);
+      return { ...profile, classId: grade?.id ?? null, kelas: grade?.name || "Belum Memiliki Kelas",
+        ...studySummary(learningByOwner.get(entry.id) || []) };
     });
     const teachers = rows.filter((row) => row.role === "bk");
     const students = rows.filter((row) => row.role === "student");
@@ -510,7 +537,8 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
       const { Sekolah, Belajar, Angket, Consents = [] } = await store.read("Sekolah", "Belajar", "Angket", "Consents");
       const school = Sekolah.find(({ id }) => id === schoolId);
       requireValue(school, "Sekolah tidak ditemukan.", 404);
-      const allIds = new Set(access.accounts.filter((account) => account.role === "student" && account.schoolId === schoolId && !account.registrationPending).map(({ id }) => id));
+      const allIds = new Set(access.accounts.filter((account) => account.role === "student" && account.schoolId === schoolId &&
+        !account.registrationPending && !account.registrationRejected).map(({ id }) => id));
       const consentedIds = new Set([...allIds].filter((id) => latestConsentFor(Consents, id)?.consent_items?.anonymized_evaluation === true));
       const learning = Map.groupBy(Belajar.filter(({ owner }) => consentedIds.has(owner)), ({ owner }) => owner);
       const totals = { students: allIds.size, activeLearners: 0, rplAchieved: 0, doneTasks: 0, focusCount: 0, reflectionCount: 0 };
@@ -625,7 +653,8 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
         const code = identifierValue(input.identifier);
         const fullName = text(input.fullName, 120);
         passwordValue(input.password, { [identifierField[role]]: code });
-        const { Akun, Sekolah, Kelas } = await store.read("Akun", "Sekolah", "Kelas");
+        const passwordHash = await hashPassword(input.password);
+        const { Akun, Sekolah, Kelas } = await readFresh("Akun", "Sekolah", "Kelas");
         requireValue(typeof input.schoolId === "string" && Sekolah.some(({ id }) => id === input.schoolId), "Pilih sekolah yang valid.");
         let classId = null;
         if (role === "student" && input.classId) {
@@ -641,12 +670,13 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
             "Akun ini dinonaktifkan. Hubungi Guru BK atau Admin.", 403);
           requireValue(!existing.schoolId || existing.schoolId === input.schoolId,
             `${label} ini sudah terdata di sekolah lain. Hubungi Guru BK atau Admin.`, 409);
-          await store.write([["Akun", { ...existing, schoolId: input.schoolId, passwordHash: await hashPassword(input.password),
+          const claimedClass = !existing.classId && Boolean(classId);
+          await store.write([["Akun", { ...existing, schoolId: input.schoolId, classId: existing.classId || classId, claimedClass, passwordHash,
             mustChangePassword: false, registrationPending: true, claimed: true }]]);
           return;
         }
         await store.write([["Akun", { id: randomUUID(), role, [identifierField[role]]: code, fullName, schoolId: input.schoolId,
-          classId, enabled: false, registrationPending: true, passwordHash: await hashPassword(input.password),
+          classId, enabled: false, registrationPending: true, passwordHash,
           mustChangePassword: false, welcome_seen_at: null, tutorial_completed_at: null, tutorial_hidden: false }]]);
       });
     },
@@ -676,13 +706,14 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
             "Pendaftaran berada di luar penugasan Guru BK.", 403);
         }
         requireValue(account.registrationPending, "Pendaftaran ini sudah diputuskan.", 409);
-        const { passwordHash, claimed, ...rest } = account;
+        const { passwordHash, claimed, claimedClass, ...rest } = account;
         if (approve === true) {
           requireValue(account.schoolId, "Pendaftaran belum memiliki sekolah.", 409);
           await store.write([["Akun", { ...rest, passwordHash, registrationPending: false, enabled: true }]]);
           return;
         }
         // Akun yang sudah ada sebelumnya hanya kehilangan password baru; pendaftaran murni dihapus.
+        if (claimedClass) rest.classId = null;
         await store.write(claimed ? [["Akun", { ...rest, registrationPending: false }]] : [["Akun", account, "delete"]]);
       });
     },
@@ -730,13 +761,14 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
       const schoolId = bkSchoolId(access, requestedSchoolId);
       return serialize(async () => {
         await verifyAdminSchool(access, schoolId);
-        const { Akun, Kelas } = await store.read("Akun", "Kelas");
+        const { Akun, Kelas } = await readFresh("Akun", "Kelas");
         const student = Akun.find((entry) => entry.id === id && entry.role === "student");
         requireValue(student && student.schoolId === schoolId, "Siswa tidak ditemukan.", 404);
+        requireValue(student.enabled && !student.registrationPending && !student.registrationRejected, "Akun siswa belum aktif.", 409);
         let { nis, classId = null } = student;
         if (input.nis !== undefined) {
-          nis = identifierValue(input.nis);
-          requireValue(!Akun.some((entry) => entry.id !== id && sameIdentifier(entry, "student", nis)), "NIS sudah digunakan.", 409);
+          nis = input.nis === null ? null : identifierValue(input.nis);
+          requireValue(!nis || !Akun.some((entry) => entry.id !== id && sameIdentifier(entry, "student", nis)), "NIS sudah digunakan.", 409);
         }
         if (input.classId !== undefined) {
           requireValue(!input.classId || Kelas.some((entry) => entry.id === input.classId && entry.schoolId === schoolId),
@@ -941,7 +973,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
       allow(access, "admin");
       return serialize(async () => {
         const className = id ? text(newClassName, 80, false) : "";
-        const { Sekolah, Kelas } = await store.read("Sekolah", ...(className ? ["Kelas"] : []));
+        const { Sekolah, Kelas } = await readFresh("Sekolah", ...(className ? ["Kelas"] : []));
         const existing = Sekolah.find((entry) => entry.id === id);
         requireValue(!id || existing, "Sekolah tidak ditemukan.", 404);
         const school = { ...existing, id: id || randomUUID(), name: text(name, 120) };
@@ -954,7 +986,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
     createClass(access, schoolId, { name }) {
       allow(access, "admin");
       return serialize(async () => {
-        const { Sekolah, Kelas } = await store.read("Sekolah", "Kelas");
+        const { Sekolah, Kelas } = await readFresh("Sekolah", "Kelas");
         requireValue(Sekolah.some((entry) => entry.id === schoolId), "Sekolah tidak ditemukan.", 404);
         await store.write([["Kelas", newClassRecord(Kelas, schoolId, text(name, 80))]]);
       });
@@ -963,7 +995,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
     saveAccount(access, input, id) {
       allow(access, "admin");
       return serialize(async () => {
-        const [{ Akun, Sesi, Sekolah }, emails] = await Promise.all([store.read("Akun", "Sesi", "Sekolah"), store.emails()]);
+        const [{ Akun, Sesi, Sekolah }, emails] = await Promise.all([readFresh("Akun", "Sesi", "Sekolah"), store.emails()]);
         const previous = Akun.find((entry) => entry.id === id);
         requireValue(!id || previous, "Akun tidak ditemukan.", 404);
         requireValue(!previous?.registrationRejected || (input.approveRejected === true && input.enabled === true),
@@ -998,7 +1030,10 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
           tutorial_hidden: previous?.tutorial_hidden === true };
         if (previous?.registrationPending && enabled) account.registrationPending = false;
         if (previous?.registrationRejected && enabled) account.registrationRejected = false;
-        if (enabled) delete account.claimed;
+        if (enabled) {
+          delete account.claimed;
+          delete account.claimedClass;
+        }
         // Izin email saja belum memberi akses jika penyimpanan profil gagal.
         if (role === "admin" && !emails.has(email) && !previous) await store.addEmail(email);
         const shouldRevoke = Boolean(id && (!enabled || !ROLES.includes(previous.role) || previous.role !== role || previous.schoolId !== schoolId));
@@ -1012,6 +1047,7 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
         const { Akun, Kelas } = await store.read("Akun", "Kelas");
         const student = Akun.find((entry) => entry.id === studentId && entry.role === "student");
         requireValue(student, "Siswa tidak ditemukan.", 404);
+        requireValue(student.enabled && !student.registrationPending && !student.registrationRejected, "Akun siswa belum aktif.", 409);
         requireValue(classId === null || Kelas.some((entry) => entry.id === classId && entry.schoolId === student.schoolId), "Kelas harus berada di sekolah siswa.");
         await store.write([["Akun", { ...student, classId }]]);
       });
@@ -1074,7 +1110,8 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
             const result = importRows(input.tasks, seen, (entry) => {
               requireValue(typeof entry.completed === "boolean", "Status harus Selesai atau Belum Selesai.");
               const fields = taskFields(entry);
-              return create("task", { ...fields, importKey: taskKey(fields), completed: entry.completed, sourceDate: text(entry.sourceDate ?? "", 60, false) });
+              return create("task", { ...fields, importKey: taskKey(fields), completed: entry.completed,
+                completedAt: entry.completed ? timestamp : null, sourceDate: text(entry.sourceDate ?? "", 60, false) });
             }, taskKey);
             changes = input.preview === true ? [] : result.records;
             importReport = result.report;
@@ -1122,7 +1159,8 @@ export function createFocura(store, { masterEmail = "", now = Date.now, demo = f
         await store.write(changes.map((entry) => ["Belajar", entry]));
         const updated = new Map(own.map((entry) => [entry.id, entry]));
         for (const entry of changes) updated.set(entry.id, entry);
-        return { ...learningData([...updated.values()], now()), ...(importReport ? { importReport } : {}) };
+        const focusExpired = input.action === "recordFocus" && updated.get(input.id)?.discardedAsLate === true;
+        return { ...learningData([...updated.values()], now()), ...(importReport ? { importReport } : {}), ...(focusExpired ? { focusExpired } : {}) };
       });
     },
   };

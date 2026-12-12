@@ -410,7 +410,8 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
   let data;
   let busy = false;
   const matchesSchool = (row) => !central || !school || row.schoolId === school;
-  const matchesClass = (student) => !grade || (student.classId || "unassigned") === grade;
+  const matchesClass = (student) => !grade || (data.classes.some((entry) =>
+    entry.id === student.classId && entry.schoolId === student.schoolId) ? student.classId : "unassigned") === grade;
   const matchesQuery = (query, ...fields) => {
     const needle = query.trim().toLocaleLowerCase("id-ID");
     return !needle || fields.some((value) => String(value ?? "").toLocaleLowerCase("id-ID").includes(needle));
@@ -765,10 +766,26 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
 
   content.addEventListener("submit", async (event) => {
     event.preventDefault();
+    if (busy) return;
     const { operation, id } = event.target.dataset;
     const form = Object.fromEntries(new FormData(event.target));
     const remove = event.submitter?.value === "remove";
     const dialog = event.target.closest("dialog");
+    const nextClass = remove ? null : form.classId || null;
+    if (operation === "class" || operation === "student") {
+      const student = data.students.find((entry) => entry.id === id);
+      if (student?.classId && student.classId !== nextClass) {
+        const target = data.classes.find((entry) => entry.id === nextClass);
+        const accepted = await confirmDialog(content, {
+          title: target ? "Pindahkan siswa" : "Keluarkan dari kelas",
+          message: target ? `Pindahkan ${student.fullName} ke kelas ${target.name}?`
+            : `Keluarkan ${student.fullName} dari kelas ${student.kelas}?`,
+          confirmLabel: target ? "Pindahkan" : "Keluarkan",
+          destructive: !target,
+        });
+        if (!accepted || !dialog?.open) return;
+      }
+    }
     const writes = {
       "school-or-class": () => form.kind === "class"
         ? api(`schools/${form.schoolId}/classes`, "POST", { name: form.className })
@@ -783,9 +800,9 @@ export async function setupMonitor(user, workspace, section, renderRPLSection) {
         const query = deleteLearningData ? "?deleteLearningData=1" : "";
         return api(`central/accounts/${encodeURIComponent(id)}${query}`, "DELETE");
       },
-      class: () => api(`central/students/${id}/class`, "PATCH", { classId: remove ? null : form.classId }),
+      class: () => api(`central/students/${id}/class`, "PATCH", { classId: nextClass }),
       student: () => bkApi(`bk/students/${encodeURIComponent(id)}`, "PATCH", {
-        ...(form.nis?.trim() ? { nis: form.nis.trim() } : {}), classId: form.classId || null,
+        nis: form.nis?.trim() || null, classId: nextClass,
       }),
     };
     await save(writes[operation], dialog, event.submitter);

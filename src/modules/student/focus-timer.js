@@ -1,4 +1,5 @@
 import { getStudentData, loadStudentData, updateStudentData } from "../../services/storage.js";
+import { isBrowserOffline } from "../../utils/offline.js";
 import { setFeedback, showToast } from "../../utils/ui.js";
 
 function playCompletionChime() {
@@ -53,6 +54,7 @@ export function setupFocusTimer(refreshStudentPanels) {
   let interval;
   let busy = false;
   let completionAttempted = false;
+  let retryCompletionOnConnect = false;
   let requestId;
   let focusRunning;
   let chimePlayedForId = null;
@@ -176,19 +178,30 @@ export function setupFocusTimer(refreshStudentPanels) {
 
   async function change(action, values) {
     if (busy) return;
+    if (action === "recordFocus" && isBrowserOffline()) {
+      retryCompletionOnConnect = true;
+      setFeedback(status, "Sesi akan dicatat saat koneksi tersedia.");
+      return;
+    }
     busy = true;
     setFeedback(status, "Menyimpan timer…");
     render();
     try {
-      await updateStudentData(action, values);
+      const result = await updateStudentData(action, values);
       requestId = null;
       completionAttempted = false;
       if (action === "startFocus" && postActions) postActions.hidden = true;
-      if (action === "recordFocus" && postActions) postActions.hidden = false;
+      if (action === "recordFocus" && postActions) postActions.hidden = Boolean(result.focusExpired);
       refreshStudentPanels();
-      setFeedback(status, "");
+      setFeedback(status, result.focusExpired ? "Sesi sudah lewat batas waktu dan tidak dihitung" : "");
+      if (result.focusExpired) showToast("Sesi sudah lewat batas waktu dan tidak dihitung", "error");
       sync();
     } catch (error) {
+      if (action === "recordFocus" && (isBrowserOffline() || error instanceof TypeError)) {
+        retryCompletionOnConnect = true;
+        setFeedback(status, "Sesi akan dicatat saat koneksi tersedia.");
+        return;
+      }
       setFeedback(status, "");
       showToast(error.message, "error");
       if (error.status === 409 || error.status === 404) {
@@ -234,8 +247,14 @@ export function setupFocusTimer(refreshStudentPanels) {
   };
   document.addEventListener("visibilitychange", tick, { signal: listeners.signal });
   window.addEventListener("pageshow", tick, { signal: listeners.signal });
+  window.addEventListener("online", () => {
+    if (!retryCompletionOnConnect) return;
+    retryCompletionOnConnect = false;
+    completionAttempted = false;
+    tick();
+  }, { signal: listeners.signal });
   sync();
   tick();
   initialRender = false;
-  return { syncTasks: render, destroy };
+  return { sync, syncTasks: render, destroy };
 }

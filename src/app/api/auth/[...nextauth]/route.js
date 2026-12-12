@@ -4,7 +4,8 @@ import { createRateLimiter } from "../../../../server/rate-limit.js";
 
 const nextAuth = typeof NextAuth === "function" ? NextAuth : NextAuth.default;
 const passwordLoginLimiter = createRateLimiter({ max: 20, windowMs: 10 * 60_000 });
-const passwordErrorStatuses = { SessionActive: 409, RegistrationPending: 409, AccessDisabled: 403, AccountLocked: 429, ServiceUnavailable: 503 };
+const passwordErrorStatuses = { SessionActive: 409, RegistrationPending: 409, AccessDisabled: 403, AccountLocked: 429,
+  ServiceUnavailable: 503, SheetsQuotaExceeded: 503 };
 
 function passwordError(request, code, status, headers) {
   const url = new URL("/", process.env.NEXTAUTH_URL || request.url);
