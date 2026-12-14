@@ -237,7 +237,7 @@ body {
       color: #fff;
     }
 
-    & .journey-step:is(.is-start, .is-end) .journey-node {
+    & .journey-step.is-start .journey-node {
       background: #fff;
       border-color: #2454cc;
       color: #163b9a;
@@ -3655,18 +3655,6 @@ th {
   background: var(--success);
   border-color: var(--success);
   color: #ffffff;
-}
-
-.journey-step.is-end .journey-node {
-  background: var(--text-main);
-  border: 3px solid var(--bg-page);
-  color: #ffffff;
-  box-shadow: 0 4px 12px rgb(20 33 58 / 22%);
-}
-
-.journey-step.is-end .journey-node .ui-icon {
-  width: 20px;
-  height: 20px;
 }
 
 .journey-copy {
