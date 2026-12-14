@@ -799,27 +799,57 @@ function renderRPLSection(containerId) {
     <article class="card rpl-document dashboard-fill" data-tour="bk-rpl-document">
       <button type="button" class="btn btn-outline rpl-print">Cetak atau simpan PDF</button>
       <h2 class="panel-title rpl-title">${escapeHtml(rpl.judul)}</h2>
+      <p><strong>${escapeHtml(rpl.subjudul)}</strong></p>
+      <p>${escapeHtml(rpl.topik)}</p>
+      <h3 id="${containerId}-identitas">A. Identitas Layanan</h3>
       <div class="table-responsive rpl-table-wrap">
-        <table>
+        <table aria-labelledby="${containerId}-identitas">
           <tbody>
             ${rpl.identitas.map(([k, v]) => `<tr><th scope="row">${escapeHtml(k)}</th><td>${escapeHtml(v)}</td></tr>`).join("")}
           </tbody>
         </table>
       </div>
-      <p class="rpl-lead"><strong>A. Rasional Layanan:</strong> ${escapeHtml(rpl.rasional)}</p>
-      <p class="rpl-lead"><strong>B. Tujuan Umum:</strong> ${escapeHtml(rpl.tujuanUmum)}</p>
-      <h3>Materi pokok</h3><p>${escapeHtml(rpl.materiPokok)}</p>
-      <h3 class="panel-title">C. Langkah Pelaksanaan Layanan Klasikal (2 × 45 Menit)</h3>
+      <h3>B. Rasional dan Tujuan</h3>
+      <p class="rpl-lead">${escapeHtml(rpl.rasional)}</p>
+      <p class="rpl-lead"><strong>Tujuan umum</strong><br>${escapeHtml(rpl.tujuanUmum)}</p>
+      <p><strong>Tujuan khusus</strong><br>Setelah mengikuti layanan, peserta didik mampu melakukan hal berikut.</p>
+      <ol class="rpl-objectives">
+        ${rpl.tujuanKhusus.map((tujuan) => `<li>${escapeHtml(tujuan)}</li>`).join("")}
+      </ol>
+      <h3 id="${containerId}-materi">C. Materi, Metode, dan Media</h3>
       <div class="table-responsive">
-        <table>
-          <thead><tr><th>Tahap Kegiatan</th><th>Deskripsi Pelaksanaan di Website FOCURA</th></tr></thead>
+        <table aria-labelledby="${containerId}-materi">
+          <thead><tr><th scope="col">Aspek Layanan</th><th scope="col">Rincian</th></tr></thead>
           <tbody>
-            ${rpl.langkahPelaksanaan.map((step) => `<tr><td><strong>${escapeHtml(step.tahap)}</strong></td><td>${escapeHtml(step.rincian)}</td></tr>`).join("")}
+            ${rpl.materiMetodeMedia.map(([aspek, rincian]) => `<tr><th scope="row">${escapeHtml(aspek)}</th><td>${escapeHtml(rincian)}</td></tr>`).join("")}
           </tbody>
         </table>
       </div>
-      <h3>Evaluasi</h3><p>${escapeHtml(rpl.evaluasi)}</p>
-      <h3>Tindak lanjut</h3><p>${escapeHtml(rpl.tindakLanjut)}</p>
+      <h3 id="${containerId}-langkah">D. Langkah Pelaksanaan</h3>
+      <div class="table-responsive">
+        <table aria-labelledby="${containerId}-langkah">
+          <thead><tr><th scope="col">Tahap dan waktu</th><th scope="col">Aktivitas Guru BK dan Peserta Didik</th></tr></thead>
+          <tbody>
+            ${rpl.langkahPelaksanaan.map(([tahap, rincian]) => `<tr><th scope="row">${escapeHtml(tahap)}</th><td>${escapeHtml(rincian)}</td></tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+      <h3>E. Evaluasi dan Tindak Lanjut</h3>
+      <p class="rpl-lead"><strong>Evaluasi proses</strong><br>${escapeHtml(rpl.evaluasiProses)}</p>
+      <p class="rpl-lead"><strong>Evaluasi hasil</strong><br>${escapeHtml(rpl.evaluasiHasil)}</p>
+      <p><strong>Tindak lanjut</strong><br>${escapeHtml(rpl.tindakLanjut)}</p>
+      <section class="rpl-approval">
+        <h3>F. Pengesahan</h3>
+        <p class="rpl-date">................, ................ ${escapeHtml(rpl.pengesahan.tahun)}</p>
+        <div class="rpl-signatures">
+          ${rpl.pengesahan.penandaTangan.map((peran) => `
+            <div class="rpl-signature">
+              <p><strong>${escapeHtml(peran)}</strong></p>
+              <p>Nama</p>
+              <p>NIP</p>
+            </div>`).join("")}
+        </div>
+      </section>
     </article>`;
   container.querySelector(".rpl-print").onclick = () => window.print();
 }

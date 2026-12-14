@@ -473,7 +473,7 @@ test("[F-07] next.config.js menetapkan HTTP security headers dan iframe modul me
   assert.match(globalHeaders["Content-Security-Policy"] || globalHeaders["Content-Security-Policy-Report-Only"], /drive\.google\.com/);
 
   const templateHtml = readFileSync(new URL("../src/templates/index.html", import.meta.url), "utf8");
-  assert.match(templateHtml, /id="module-preview-frame"[^>]*sandbox="allow-scripts allow-same-origin allow-popups"/);
+  assert.match(templateHtml, /id="module-preview-frame"[^>]*sandbox=""/);
 });
 
 test("[F-08] Guard halaman server memblokir lintas peran dan saveAccount mencabut sesi saat peran/sekolah berubah", async () => {

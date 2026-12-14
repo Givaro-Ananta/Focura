@@ -45,29 +45,49 @@ export const APP_CONFIG = {
     { id: "tunda", label: "Sering menunda-nunda tugas sekolah (prokrastinasi)", explanation: "Memulai tugas bisa terasa berat saat langkah pertamanya belum jelas.", tip: "Mulai dari tugas berdurasi 10 menit menggunakan timer Mulai Fokus agar hambatan awal berkurang." }
   ],
   rplDocument: {
-    judul: "RENCANA PELAKSANAAN LAYANAN (RPL) BIMBINGAN KLASIKAL BIDANG BELAJAR",
+    judul: "Rencana Pelaksanaan Layanan (RPL)",
+    subjudul: "Bimbingan Klasikal Bidang Belajar/Akademik",
+    topik: "Mengembangkan konsentrasi belajar melalui media website interaktif FOCURA (Ruang Fokus)",
     identitas: [
-      ["Satuan Pendidikan", "Sekolah Menengah Atas (SMA)"],
-      ["Kelas / Semester", "X – XII / Ganjil"],
-      ["Komponen Layanan", "Layanan Dasar"],
-      ["Bidang Layanan", "Belajar"],
-      ["Topik Layanan", "Ruang Fokus: Pengembangan Website Interaktif sebagai Media BK untuk Membantu Peserta Didik di SMA dalam Mengembangkan Konsentrasi Belajar (FOCURA)"],
-      ["Fungsi Layanan", "Pemahaman, Pencegahan, Pengembangan"],
-      ["Alokasi Waktu", "2 × 45 Menit (1 Pertemuan)"],
-      ["Metode & Media", "Eksplorasi digital mandiri, latihan fokus terbimbing, diskusi kelompok, refleksi diri, penyusunan target belajar via Website FOCURA"]
+      ["Satuan pendidikan", "SMA"],
+      ["Tahun pelajaran / semester", "2026/2027 / Ganjil"],
+      ["Komponen layanan", "Layanan dasar"],
+      ["Bidang layanan", "Belajar (akademik)"],
+      ["Jenis layanan", "Bimbingan klasikal berbantuan media website interaktif"],
+      ["Sasaran", "Peserta didik SMA kelas X, XI, XII"],
+      ["Topik", "Mengembangkan konsentrasi belajar dan regulasi perhatian menggunakan website interaktif FOCURA (Ruang Fokus)"],
+      ["Alokasi waktu", "2 × 45 menit (1 pertemuan)"],
+      ["Pelaksana", "Guru Bimbingan dan Konseling"],
+      ["Tempat / tanggal", "Ruang kelas"]
     ],
-    rasional: "Peserta didik jenjang SMA menghadapi tuntutan akademik yang beragam dan perlu mengelola perhatian secara mandiri baik di kelas maupun di rumah. Website interaktif FOCURA (Ruang Fokus) dirancang sebagai suplemen layanan tatap muka yang edukatif, preventif, non-diagnostik, serta menjunjung tinggi perlindungan data pribadi dan privasi siswa sesuai UU No. 27 Tahun 2022.",
-    tujuanUmum: "Peserta didik mampu mengenali faktor pemicu gangguan konsentrasi belajar, menerapkan strategi pengelolaan perhatian serta regulasi diri secara mandiri, dan menyusun target serta refleksi belajar yang terarah melalui website interaktif FOCURA.",
-    materiPokok: "Konsentrasi dan pemusatan perhatian, pemicu distraksi, pengelolaan waktu, penentuan prioritas belajar, serta regulasi diri dan refleksi.",
-    evaluasi: "Tinjau ketercapaian minimal tiga dari empat aktivitas Focura melalui pemetaan hambatan, penyusunan tugas, sesi fokus selesai, dan pencatatan refleksi. Gunakan indikator aktivitas dan diskusi sukarela. Isi refleksi tetap berada di ruang pribadi siswa.",
-    tindakLanjut: "Peserta didik mencoba strategi fokus pada kegiatan belajar berikutnya. Guru BK memberi penguatan dan menyediakan konsultasi sukarela melalui formulir yang tersedia.",
+    rasional: "Peserta didik jenjang SMA menghadapi tuntutan akademik yang beragam dan memerlukan kemampuan memusatkan serta mempertahankan perhatian (sustained attention) saat mengikuti pembelajaran di kelas maupun belajar mandiri di rumah. Gangguan konsentrasi sering muncul akibat faktor internal (rasa bosan, lelah, pikiran yang beralih ke hal lain) maupun faktor eksternal (suasana ramai, notifikasi ponsel, dan media sosial). Layanan ini memanfaatkan website interaktif FOCURA (Ruang Fokus) sebagai media pendukung BK untuk membantu peserta didik mengenali pemicu gangguan, melatih pemusatan perhatian, menetapkan target belajar, dan melakukan refleksi diri. Kegiatan bersifat edukatif, pengembangan, dan pencegahan, bukan diagnosis psikologis maupun pengganti layanan profesional guru BK.",
+    tujuanUmum: "Peserta didik mampu menerapkan strategi pengelolaan perhatian dan regulasi diri secara bertanggung jawab untuk mengembangkan konsentrasi belajar melalui pemanfaatan media website interaktif FOCURA (Ruang Fokus).",
+    tujuanKhusus: [
+      "Menjelaskan konsep konsentrasi belajar serta faktor internal dan eksternal yang memengaruhinya.",
+      "Mengidentifikasi pemicu gangguan konsentrasi melalui fitur Kenali Hambatan / Cek Kebiasaan Belajar pada FOCURA.",
+      "Menyusun daftar prioritas dan target belajar sederhana melalui fitur Atur Tugas / Target Belajar.",
+      "Mempraktikkan latihan fokus berdurasi singkat menggunakan timer pada fitur Mulai Fokus.",
+      "Mengevaluasi pengalaman belajar melalui fitur Refleksi Belajar dan mengetahui jalur Konsultasi Guru BK secara sukarela."
+    ],
+    materiMetodeMedia: [
+      ["Materi inti", "Konsep konsentrasi belajar dan perhatian berkelanjutan (sustained attention), identifikasi faktor internal dan eksternal pengganggu fokus, siklus regulasi diri dalam belajar (perencanaan target, pemantauan fokus, dan refleksi), serta tips praktis mengelola distraksi belajar."],
+      ["Metode", "Diskusi terbimbing, eksplorasi media digital mandiri, latihan praktik fokus berbatas waktu, studi kasus kelompok, refleksi individu, dan komitmen tindakan."],
+      ["Media dan alat", "Website interaktif FOCURA (Ruang Fokus) dengan fitur utama (Beranda, Atur Tugas, Mulai Fokus, Materi/Tips Fokus, Kenali Hambatan, Jejak Progres, Refleksi Belajar, dan Konsultasi Guru BK), peramban ponsel pintar atau komputer/laptop, proyektor/LCD, dan koneksi internet."],
+      ["Asas layanan", "Kesukarelaan, keterbukaan, kerahasiaan dan pelindungan data pribadi pengguna, penghargaan terhadap perbedaan individu, serta kemandirian peserta didik."]
+    ],
     langkahPelaksanaan: [
-      { tahap: "1. Pendahuluan (10 Menit)", rincian: "Guru BK menyapa peserta didik, membangun suasana kondusif, menyampaikan tujuan layanan, menjelaskan prinsip privasi data & persetujuan sadar (informed consent), serta mengarahkan pengguna masuk dengan NIS/NIP dan password." },
-      { tahap: "2. Kegiatan Inti — Eksplorasi & Identifikasi (15 Menit)", rincian: "Peserta didik membaca ringkasan di Beranda dan membuka modul di menu Materi, lalu mengisi fitur Kenali Hambatan secara non-diagnostik." },
-      { tahap: "3. Kegiatan Inti — Latihan Fokus & Target (20 Menit)", rincian: "Guru BK memandu penyusunan prioritas pada fitur Atur Tugas, dilanjutkan simulasi sesi belajar terfokus menggunakan timer Mulai Fokus." },
-      { tahap: "4. Kegiatan Inti — Diskusi Kelompok (10 Menit)", rincian: "Diskusi kelompok kecil mengenai studi kasus gangguan konsentrasi belajar siswa SMA dan perumusan strategi regulasi diri." },
-      { tahap: "5. Kegiatan Inti — Refleksi & Jejak Progres (20 Menit)", rincian: "Peserta didik menuliskan evaluasi pada fitur Refleksi Belajar, memantau grafik Jejak Progres, dan mengunduh catatan belajar." },
-      { tahap: "6. Penutup & Tindak Lanjut (15 Menit)", rincian: "Perwakilan peserta didik menyampaikan hasil refleksi secara sukarela. Guru BK memberikan penguatan positif dan membuka jalur Konsultasi Guru BK via Google Form." }
-    ]
+      ["Pendahuluan (10 menit)", "Guru BK membuka layanan dengan salam, membangun kesepakatan kelas, menjelaskan tujuan serta batas penggunaan media digital (bersifat edukatif-reflektif, menjaga privasi data, dan sukarela). Peserta didik menjawab pertanyaan pemantik: “Apa yang paling sering membuat perhatianmu teralihkan saat sedang belajar atau mengerjakan tugas?”"],
+      ["Eksplorasi (15 menit)", "Guru BK memandu peserta didik mengakses website FOCURA (Ruang Fokus) melalui peramban ponsel atau komputer. Peserta didik membuka menu Materi / Tips Fokus untuk memahami konsep konsentrasi belajar, lalu mengisi menu Kenali Hambatan guna memetakan pemicu gangguan internal maupun eksternal yang sering dialami."],
+      ["Latihan inti (25 menit)", "Peserta didik mempraktikkan siklus regulasi diri melalui fitur FOCURA. Mereka menyusun satu target atau daftar prioritas belajar pada menu Atur Tugas, memilih durasi belajar singkat (misalnya 10 menit) dan menjalankan timer pada menu Mulai Fokus sambil menerapkan tips mengurangi distraksi pada satu tugas, lalu meninjau ringkasan aktivitas pada menu Jejak Progres."],
+      ["Studi kasus dan diskusi (20 menit)", "Dalam kelompok kecil, peserta didik membahas studi kasus siswa SMA yang sering kehilangan fokus akibat notifikasi gawai dan rasa bosan saat mempelajari materi padat. Kelompok merumuskan strategi pengendalian lingkungan belajar, pengaturan jeda, dan pemanfaatan fitur FOCURA untuk menjaga keberlanjutan perhatian."],
+      ["Refleksi dan penutup (20 menit)", "Peserta didik menuliskan pengalaman, perasaan saat berlatih fokus, dan rencana perbaikan pada fitur Refleksi Belajar di FOCURA. Guru BK menginformasikan fitur Konsultasi Guru BK bagi peserta didik yang membutuhkan pendampingan lanjutan secara sukarela, menyimpulkan materi, dan menutup kegiatan."]
+    ],
+    evaluasiProses: "Guru BK mengamati dan mencatat antusiasme, keterlibatan aktif peserta didik saat mengeksplorasi fitur website FOCURA, kerja sama dalam diskusi studi kasus, serta kesesuaian waktu pelaksanaan. Instrumen: lembar observasi aktivitas layanan (skala 1–4) dan catatan checklist fungsi media selama penggunaan di kelas.",
+    evaluasiHasil: "Guru BK meninjau pemahaman konsep konsentrasi belajar, ketepatan peserta didik dalam mengenali hambatan fokus, kelayakan target belajar pada fitur Atur Tugas, serta kedalaman isian pada fitur Refleksi Belajar (sesuai izin akses dan tata kelola data). Instrumen: rubrik penilaian hasil refleksi dan angket respons kepraktisan media FOCURA. Hasil evaluasi digunakan untuk umpan balik pengembangan layanan, bukan sebagai diagnosis atau pelabelan peserta didik.",
+    tindakLanjut: "Peserta didik didorong mempraktikkan latihan sesi fokus dan pencatatan target belajar secara mandiri melalui website FOCURA selama satu minggu dan memantau perkembangannya pada menu Jejak Progres. Guru BK memberikan umpan balik pada pertemuan berikutnya serta menyediakan layanan konseling individual bagi peserta didik yang mengajukan permintaan melalui fitur Konsultasi Guru BK sesuai prosedur sekolah.",
+    pengesahan: {
+      tahun: 2026,
+      penandaTangan: ["Mengetahui, Kepala Sekolah", "Koordinator BK", "Guru BK/Pelaksana"]
+    }
   }
 };

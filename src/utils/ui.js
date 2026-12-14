@@ -145,8 +145,8 @@ export function openModuleModal(module, { readOnly = false } = {}) {
   }, { signal: listeners.signal });
   modal.addEventListener("close", () => {
     listeners.abort();
+    iframe.setAttribute("sandbox", "");
     iframe.removeAttribute("src");
-    iframe.setAttribute("sandbox", sandbox);
     loading.hidden = true;
   }, { once: true });
   modal.showModal();

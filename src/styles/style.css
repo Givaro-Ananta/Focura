@@ -4272,12 +4272,53 @@ th {
   margin-bottom: 12px;
 }
 
+.rpl-objectives {
+  padding-inline-start: 1.5em;
+}
+
 .rpl-document h3 {
   margin-block: 16px 6px;
 }
 
 .rpl-document th {
   overflow-wrap: anywhere;
+}
+
+.rpl-document :is(th, td) {
+  vertical-align: top;
+}
+
+.rpl-date {
+  text-align: end;
+  margin-bottom: 12px;
+}
+
+.rpl-signatures {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 170px), 1fr));
+  gap: 16px 24px;
+}
+
+.rpl-signature {
+  display: flex;
+  flex-direction: column;
+}
+
+.rpl-signature p:first-child {
+  flex: 1;
+  margin-bottom: 2.5em;
+}
+
+.rpl-signature p:not(:first-child) {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.rpl-signature p:not(:first-child)::after {
+  content: "";
+  flex: 1;
+  border-bottom: 1px dotted currentColor;
 }
 
 #survey-status,
@@ -4550,11 +4591,12 @@ th {
   .app-shell:has(.student-panel:not(.hidden) .rpl-document, #monitor-content .rpl-document),
   .app-shell:has(.student-panel:not(.hidden) .rpl-document, #monitor-content .rpl-document) main {
     display: block;
+    width: 100%;
     min-height: 0;
     padding: 0;
   }
 
-  .app-shell:has(.student-panel:not(.hidden) .rpl-document, #monitor-content .rpl-document) :is(aside, header, .rpl-print) {
+  .app-shell:has(.student-panel:not(.hidden) .rpl-document, #monitor-content .rpl-document) :is(aside, header, .mobile-bottom-nav, .rpl-print) {
     display: none !important;
   }
 
@@ -4564,6 +4606,7 @@ th {
     border: 0;
     box-shadow: none;
     font-size: 10pt;
+    line-height: 1.5;
   }
 
   .rpl-document h2,
@@ -4580,6 +4623,7 @@ th {
     min-width: 0;
     width: 100%;
     table-layout: fixed;
+    font-size: inherit;
   }
 
   .rpl-document th:first-child,
@@ -4589,6 +4633,14 @@ th {
 
   .rpl-document tr {
     break-inside: avoid;
+  }
+
+  .rpl-approval {
+    break-inside: avoid;
+  }
+
+  .rpl-signatures {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 
   .rpl-document td,
